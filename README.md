@@ -12,8 +12,8 @@ Open `index.html` in a browser. There is no build step and nothing to install.
 - `js/ui.js`: tools, panels, saving and the game clock.
 - `test/`: `node --test test/sim.test.js` runs the rules tests; `node test/bot.js` prints 20-year balance runs.
 
-Saving in this version is one city, in the player's own browser. `City.save()` and `City.load()` already produce
-and read the data that accounts and server saves will use.
+The city saves itself as it is played: in the browser, and for signed-in players on the server too (`js/cloud.js`). Save
+points are separate copies. `Cloud.brief()` is the autosave note in the bottom right corner.
 
 ## Working on it and going live
 

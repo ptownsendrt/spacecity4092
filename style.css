@@ -50,8 +50,11 @@ h2{font-size:16px;font-weight:600;margin:16px 0 6px}
 #acts button{padding:4px}
 #acts .full{grid-column:1/-1}
 
-footer{background:var(--deep)}
-#news{width:100%;background:none;text-align:left;border-radius:0;padding:8px 14px;font-size:17px}
+footer{background:var(--deep);display:flex;align-items:center}
+#saved{flex:none;background:none;border-radius:0;padding:4px 14px;text-align:right;line-height:1.2;font-size:14px}
+#saved b{display:block;font-weight:600}#saved span{color:var(--soft)}
+#saved.bad b{color:var(--bad)}
+#news{flex:1;background:none;text-align:left;border-radius:0;padding:8px 14px;font-size:17px}
 #news.bad{color:var(--bad)}#news.good{color:var(--go)}
 
 #card{position:absolute;z-index:3;left:12px;bottom:12px;width:min(320px,calc(100% - 24px));max-height:calc(100% - 24px);overflow-y:auto;background:var(--panel);border-radius:6px;padding:16px;box-shadow:0 10px 0 -4px rgba(44,21,34,.5)}

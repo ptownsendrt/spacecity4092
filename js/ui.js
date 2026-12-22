@@ -115,8 +115,14 @@ function paint() {
   const port = c.hasPort(); TOOLS.forEach(([t]) => $('t-' + t).disabled = !started || !port && !(STRUCTS[t] && STRUCTS[t].group === 'port'));
   $('t-fun').hidden = !started || !c.funOpen();
   const n = c.log[c.log.length - 1]; if (n && n !== lastNews) news(n);
-  if (open === 'look') look(); if (open === 'budget') sums(); if (open === 'report') report();
+  if (open === 'look') look(); if (open === 'budget') sums(); if (open === 'report') report(); saved();
 }
+/* the autosave note in the corner */
+function saved() {
+  const b = $('saved'); b.hidden = !started || !city.hasPort(); if (b.hidden) return;
+  const [what, where, bad] = Cloud.brief(); if (b.firstChild.textContent !== what) b.firstChild.textContent = what; if (b.lastChild.textContent !== where) b.lastChild.textContent = where; b.className = bad ? 'bad' : '';
+}
+$('saved').onclick = () => card('saves');
 function news(n) { lastNews = n; $('news').textContent = n.text; $('news').className = n.tone || ''; $('news').onclick = () => { if (n.i !== undefined) { view.centre(n.i % N + .5, (n.i / N | 0) + .5); view.pick = n.i; if (tool === 'look') card('look'); } }; }
 let flashT; function flash(text) { clearTimeout(flashT); $('news').textContent = text; $('news').className = 'bad'; flashT = setTimeout(() => { if (lastNews) news(lastNews); else $('news').textContent = ''; }, 2600); }
 
@@ -180,6 +186,7 @@ function report() {
 function help() {
   put('help', 'mid', `<h2 id="cardh">How to play</h2><p>Settlers arrive by ship and stay only if the city works. There are no timers to wait on and nothing to buy.</p>
   <ul><li>Lay a monorail line from the edge of your spaceport.<li>Zone habitat, commerce and industry within 3 tiles of that line. Drag to cover an area.<li>Build a power plant and join it to your zones. Zones pass power to their neighbors, but the monorail does not, so run power lines across it.<li>Let the city grow, and watch the demand bars to see what to zone next.<li>To grow towers, build a heat plant and run heat pipes underground. A pipe warms every plot within ${Sim.HEAT_REACH} tiles on each side, so you do not need one under every plot, and pipes can pass under anything. Buildings without heat still work, but stay small.<li>Keep industry away from homes. Parks, lakes and security raise land value, which brings taller buildings.<li>At 500 residents, Entertainment opens in the building list, with music, games, stadiums, museums and a zoo. Each place needs power and a monorail within 3 tiles.<li>Many buildings grow a rooftop greenhouse. While powered, each one lowers pollution nearby a little.</ul>
+  <h3>Saving</h3><p>Your city saves itself as you play. The bottom right corner shows the last autosave and where it is kept. Press it for more.</p>
   <h3>Controls</h3><table><tr><td>Move the view<td>Right-drag, arrow keys, or two fingers<tr><td>Zoom<td>Mouse wheel, + and &minus;, or pinch<tr><td>Pause<td>Space<tr><td>Inspect<td>Esc, then click anything</table>`);
 }
 function confirmNew() {
@@ -207,7 +214,7 @@ function clash(c) {
   $('theirs').onclick = () => Cloud.takeTheirs().catch(e => { $('said').textContent = e.message; $('said').className = 'neg'; });
 }
 if (window.Cloud?.on) {
-  Cloud.attach({ keep, saves, clash, date: () => city.date(), playing: () => started && city.hasPort(), changed: () => { if (open === 'saves' && $('stat')) $('stat').textContent = Cloud.status(); },
+  Cloud.attach({ keep, saves, clash, date: () => city.date(), playing: () => started && city.hasPort(), changed: () => { saved(); if (open === 'saves' && $('stat')) $('stat').textContent = Cloud.status(); },
     play: (save, mark) => { play(City.load(save)); if (mark) keep(); } });
   Cloud.watch(() => { started = false; put('moved', 'mid', '<h2 id="cardh">You signed in in another tab</h2><p>Carry on there, or load your cities here instead.</p><div class="row"><button class="on" id="here">Play here</button></div>', true); $('here').onclick = () => location.reload(); });
 }
@@ -230,7 +237,7 @@ function landed(G) {
 }
 function play(c) { city = c; view.show(c); started = true; shut(); const s = c.structs.find(e => e && STRUCTS[e.type].group === 'port'); if (s) view.centre(s.x + 2, s.y + 2); view.cam.z = 1; choose('look'); setSpeed(2); lastNews = null; paint(); if (!s) choose('frontier'); }
 function stored() { if (window.Cloud?.me) try { return Cloud.cur?.save ? City.load(Cloud.cur.save) : null; } catch { return null; } try { const t = localStorage.getItem(KEY); return t ? City.load(JSON.parse(t)) : null; } catch { return null; } }
-function keep() { if (!started || !city.hasPort() || window.Cloud?.closing) return; if (window.Cloud?.cur) return Cloud.keep(city.save()); try { localStorage.setItem(KEY, JSON.stringify(city.save())); } catch {} }
+function keep() { if (!started || !city.hasPort() || window.Cloud?.closing) return; if (window.Cloud?.cur) Cloud.keep(city.save()); else Cloud.guest(city.save()); saved(); }
 const leave = () => { keep(); window.Cloud?.flush(true); };
 addEventListener('pagehide', leave); document.addEventListener('visibilitychange', () => document.hidden && leave());
 

@@ -14,13 +14,16 @@ async function call(method, path, body, keepalive) {
   if (!r.ok) throw Object.assign(new Error(o.error || 'The server had a problem.'), o, { status: r.status });
   return o;
 }
+const clock = t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 const mark = s => [s.tick, s.rng, s.funds].join();      // enough to recognise one of our own saves
 
 const Cloud = window.Cloud = {
   on: !!document.querySelector('meta[name="spacecity-server"]'), me: null, cities: [], limits: {},
   cur: null,      // the city being played: { id, rev, save, dirty, sent }. id is null until the server has it
+  local: null,    // when this browser last took a copy, or false when it refused
   attach(u) { ui = u; },
-  store() { return box.set(MINE, { ...this.cur, user: this.uid, busy: undefined }); },
+  store() { const ok = box.set(MINE, { ...this.cur, user: this.uid, busy: undefined }); this.local = ok && Date.now(); return ok; },
+  guest(save) { this.local = box.set(GUEST, save) && Date.now(); },
 
   /* ---- opening the game ---- */
   async boot() {
@@ -43,10 +46,10 @@ const Cloud = window.Cloud = {
     }
     if (!this.cur && this.cities[0]) try { await this.fetch(this.cities[0].id); } catch (e) { this.say = e.message; }
   },
-  async fetch(id) { const c = await call('GET', 'cities/' + id); this.cur = { id: c.id, rev: c.rev, save: c.save, dirty: false }; this.store(); return c.save; },
+  async fetch(id) { const c = await call('GET', 'cities/' + id); this.cur = { id: c.id, rev: c.rev, save: c.save, dirty: false }; this.saved = 0; this.store(); return c.save; },
 
   /* ---- keeping the city safe ---- */
-  fresh() { if (this.me) this.cur = { id: null, rev: 0, save: null, dirty: false }; },
+  fresh() { this.saved = 0; this.local = null; if (this.me) this.cur = { id: null, rev: 0, save: null, dirty: false }; },
   keep(save) {
     this.cur.save = save; this.cur.dirty = true; this.store();
     if (!timer && !this.cur.clash && !this.cur.stuck) timer = setTimeout(() => { timer = null; this.flush(); }, Math.max(0, (this.at || 0) + GAP - Date.now()));
@@ -73,11 +76,25 @@ const Cloud = window.Cloud = {
     c.was = c.sent; done(); c.busy = null; if (this.cur === c && this.me) this.store(); if (this.ready) { ui.changed(); if (c.clash && this.cur === c) ui.clash(c.clash); } return !c.dirty;
   },
 
+  /* ---- what the player is told ---- */
+  /* the note in the corner of the game: what happened, where the city is, and whether that is bad news */
+  brief() {
+    const c = this.cur, here = this.local === false;
+    if (!c) return here ? ['Not saved', 'This browser refused it', true] : [this.local ? `Autosaved ${clock(this.local)}` : 'Autosave is on', 'In this browser only'];
+    if (c.dirty && (note || c.clash)) return ['Not saved online', here ? 'Keep this tab open' : 'Kept in this browser', true];
+    return [this.saved ? `Autosaved ${clock(this.saved)}` : 'Autosave is on', 'In your account'];
+  },
+  /* the same for a city that is kept in this browser alone */
+  alone() {
+    if (this.local === false) return '<p class="neg">This browser is not letting the game save, so this city will be lost when you close the tab. Private windows and full or blocked storage can cause this.</p>';
+    return `<p>Your city saves itself as you play, but only in this browser${this.local ? `. Last autosave: ${clock(this.local)}` : ''}.</p><p>It is still here after you close the tab. It is lost if you clear your browser data, and founding a new city replaces it.</p>`;
+  },
+
   /* ---- the Saves window ---- */
   status() {
     const c = this.cur; if (!c || !c.save) return 'Your city is saved here as soon as you found it.';
-    if (note) return note + (c.dirty ? ' Your latest progress is safe in this browser.' : '');
-    return c.dirty || !this.saved ? 'Your city is saved online about once a minute, and when you leave.' : `Saved online at ${new Date(this.saved).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`;
+    if (note) return note + (c.dirty && this.local !== false ? ' Your latest progress is safe in this browser.' : '');
+    return `Your city saves itself to your account about once a minute, and when you leave.${this.saved ? ` Last autosave: ${clock(this.saved)}.` : ''}`;
   },
   signIn() {
     const g = this.google ? '<a class="btn on" href="/auth/google">Sign in with Google</a>' : '';
@@ -85,13 +102,15 @@ const Cloud = window.Cloud = {
     return `<p>Sign in to keep your cities online, make save points, and play from any device. ${g || e ? '' : 'Sign-in is not set up on this server yet.'}</p><div class="row">${g}</div>${g && e ? '<h3>Or use your email</h3>' : ''}${e}<p id="said" role="status"></p>`;
   },
   html() {
-    if (!this.me) return `<h2 id="cardh">Sign in</h2>${note ? `<p>${esc(note)}</p>` : ''}${this.signIn()}<p>Without an account, your city is kept in this browser only.</p>`;
+    const mine = this.cur ? '' : this.alone();      // a city from an account that was signed out has its own note
+    if (!this.on) return `<h2 id="cardh">Autosave</h2>${mine}`;
+    if (!this.me) return `<h2 id="cardh">Sign in</h2>${note ? `<p>${esc(note)}</p>` : ''}${this.signIn()}<h3>Without an account</h3>${mine || '<p>Your city is kept in this browser only.</p>'}`;
     const c = this.cur, here = c && c.id && this.cities.find(x => x.id === c.id), rest = this.cities.filter(x => x !== here), pts = here ? here.points : [];
     const line = (o, name, go, kind) => `<tr><td><b>${esc(name)}</b><br>${o.date}, ${num(o.pop)} people<td><button data-go="${kind}-${o.id}">${go}</button> <button data-del="${kind}-${o.id}" aria-label="Delete ${esc(name)}">Delete</button>`;
-    return `<h2 id="cardh">Saves</h2><p id="stat">${esc(this.status())}</p>
-     ${ui.playing() ? `<form class="row" id="mark"><label for="label">Name a save point<input type="text" id="label" maxlength="40" autocomplete="off" placeholder="${esc(ui.date())}"></label><button class="on">Save point</button></form>` : ''}
+    return `<h2 id="cardh">Saves</h2><h3>Autosave</h3><p id="stat">${esc(this.status())}</p>
+     ${ui.playing() ? `<h3>Save points${pts.length ? `, ${pts.length} of ${this.limits.points}` : ''}</h3><p>A save point is an extra copy you can go back to. Autosave never changes it.</p><form class="row" id="mark"><label for="label">Name a save point<input type="text" id="label" maxlength="40" autocomplete="off" placeholder="${esc(ui.date())}"></label><button class="on">Save point</button></form>` : ''}
      <p id="said" role="status"></p>
-     ${pts.length ? `<h3>Save points, ${pts.length} of ${this.limits.points}</h3><table>${pts.map(p => line(p, p.label, 'Load', 'points')).join('')}</table>` : ''}
+     ${pts.length ? `${ui.playing() ? '' : '<h3>Save points</h3>'}<table>${pts.map(p => line(p, p.label, 'Load', 'points')).join('')}</table>` : ''}
      ${rest.length ? `<h3>${here ? 'Your other cities' : 'Your cities'}</h3><table>${rest.map(x => line(x, x.name, 'Play', 'cities')).join('')}</table>` : ''}
      <h3>Account</h3><p>${esc(this.me.email)}</p><div class="row"><button id="out">Sign out</button><button id="gone">Delete account</button></div>`;
   },
