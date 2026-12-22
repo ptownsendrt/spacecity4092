@@ -55,6 +55,7 @@ const STRUCTS = {
   kickball:   { name: 'Kickball field', group: 'fun', size: 3, cost: 2600, upkeep: 60, uses: .8, fun: 1300, green: .3 },
 };
 const FUN_FROM = 500, TICKET = .066;      // residents needed before entertainment opens, and what each happy one spends a month
+const HEAT_REACH = 4;      // how many tiles a heat pipe warms on each side, corners included
 const PRICE = { road: 10, bridge: 60, wire: 5, wireLake: 25, pipe: 4, pipeLake: 20, zone: 10, crag: 25, clear: 3 };
 const LOAN = { amount: 10000, monthly: 500, months: 24, max: 3 };
 const RANKS = [[0, 'Outpost'], [500, 'Settlement'], [2000, 'Town'], [8000, 'City'], [25000, 'Capital'], [60000, 'Metropolis']];
@@ -361,8 +362,8 @@ class City {
     for (let i = 0; i < NN; i++) if (this.lvl[i] && !on[i]) this.dark++;
   }
 
-  /* Heat plants warm the pipes joined to them, and a warm pipe heats every plot within three tiles, like the monorail's
-     reach. When heat runs short, the plots furthest along the pipes stay cold. Cold buildings work but never become towers. */
+  /* Heat plants warm the pipes joined to them, and a warm pipe heats every plot within HEAT_REACH tiles, one more
+     than the monorail reaches. When heat runs short, the plots furthest along the pipes stay cold. Cold buildings work but never become towers. */
   shareHeat() {
     const on = this.heated = new Uint8Array(NN), dist = this.warm = new Int16Array(NN).fill(-1), q = [];
     this.heatMade = this.heatUsed = this.cold = 0;
@@ -370,7 +371,7 @@ class City {
     const want = i => this.anc[i] ? this.lvl[i] * 4 : Math.max(1, this.lvl[i]), served = new Uint8Array(NN); let left = this.heatMade;
     for (let h = 0; h < q.length; h++) {
       const i = q[h], x = i % N, y = i / N | 0;
-      if (this.pipe[i]) for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) if (inside(x + a, y + b)) {
+      if (this.pipe[i]) for (let b = -HEAT_REACH; b <= HEAT_REACH; b++) for (let a = -HEAT_REACH; a <= HEAT_REACH; a++) if (inside(x + a, y + b)) {
         let j = at(x + a, y + b); if (!this.zone[j]) continue; if (this.anc[j]) j = this.anc[j] - 1; if (served[j]) continue; served[j] = 1;
         const n = this.lvl[j] ? want(j) : 0; this.heatUsed += n; if (n > left) continue; left -= n; if (this.anc[j]) for (const k of this.block(j)) on[k] = 1; else on[j] = 1;
       }
@@ -595,9 +596,9 @@ class City {
     else if (plants && noPower > zoned * .1) add('wire', 76, 'Some zones are cut off from the power grid. Run power lines to them.', first(i => this.zone[i] && this.access[i] >= 0 && !this.powered[i]));
     let tall = 0; for (let i = 0; i < NN; i++) if (this.lvl[i] === 3 && !this.heated[i]) tall++;
     if (!this.heatMade && this.structs.some(s => s && s.type === 'heat')) add('heatoff', 66, 'The heat plant has no power, so the pipes are cold.');
-    else if (!this.heatMade && this.pop > 400 && tall + this.cold > 3) add('heat', 47, 'It is too cold here for towers. Build a heat plant and run heat pipes under your zones.');
+    else if (!this.heatMade && this.pop > 400 && tall + this.cold > 3) add('heat', 47, `It is too cold here for towers. Build a heat plant and run a pipe from it. One pipe warms every plot within ${HEAT_REACH} tiles.`);
     else if (this.heatUsed > this.heatMade && this.heatMade) add('heatlow', 54, 'Heat is running short, so some buildings are cold. Build another heat plant on the same pipes.');
-    else if (this.heatMade && tall + this.cold > this.built * .15) add('heatpipe', 45, 'Some buildings are too cold to become towers. Run heat pipes closer to them.', first(i => this.lvl[i] >= 3 && !this.heated[i]));
+    else if (this.heatMade && tall + this.cold > this.built * .15) add('heatpipe', 45, `Some buildings are too cold to become towers. Run a heat pipe within ${HEAT_REACH} tiles of them.`, first(i => this.lvl[i] >= 3 && !this.heated[i]));
     if (this.funds < 0) add('debt', 85, 'The city is in debt. Raise taxes, cut funding, or take a loan.');
     else if (this.last.spending > this.last.income && this.pop > 200) add('loss', this.funds > 5000 ? 42 : 60, 'The city spends more than it earns each month.');
     if (this.pop > 100) {
@@ -666,6 +667,6 @@ class City {
   }
 }
 
-root.Sim = { City, N, NN, STRUCTS, PRICE, LOAN, RANKS, HOLDS, HAB, COM, IND, PLAIN, LAKE, CRAG, at, inside, SIDES, pick, mix, EDGE, FUN_FROM, TICKET, DESIGNS, TICKS_PER_MONTH };
+root.Sim = { City, N, NN, STRUCTS, PRICE, HEAT_REACH, LOAN, RANKS, HOLDS, HAB, COM, IND, PLAIN, LAKE, CRAG, at, inside, SIDES, pick, mix, EDGE, FUN_FROM, TICKET, DESIGNS, TICKS_PER_MONTH };
 if (typeof module !== 'undefined') module.exports = root.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);
