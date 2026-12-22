@@ -117,10 +117,14 @@ function paint() {
   const n = c.log[c.log.length - 1]; if (n && n !== lastNews) news(n);
   if (open === 'look') look(); if (open === 'budget') sums(); if (open === 'report') report(); saved();
 }
-/* the autosave note in the corner */
+/* the autosave note in the corner, and a short flash over the map each time the city is saved */
+let seen = 0, blinked = 0, blinkT;
 function saved() {
   const b = $('saved'); b.hidden = !started || !city.hasPort(); if (b.hidden) return;
   const [what, where, bad] = Cloud.brief(); if (b.firstChild.textContent !== what) b.firstChild.textContent = what; if (b.lastChild.textContent !== where) b.lastChild.textContent = where; b.className = bad ? 'bad' : '';
+  const t = Cloud.cur ? Cloud.saved : Cloud.local; if (!t || t === seen) return; seen = t;
+  if (document.hidden || !Cloud.cur && t - blinked < 6e4) return;      // the browser's own copy is renewed every few seconds, so that one shows once a minute
+  blinked = t; const f = $('blink'); f.hidden = false; f.style.animation = 'none'; f.offsetWidth; f.style.animation = ''; clearTimeout(blinkT); blinkT = setTimeout(() => { f.hidden = true; }, 2200);
 }
 $('saved').onclick = () => card('saves');
 function news(n) { lastNews = n; $('news').textContent = n.text; $('news').className = n.tone || ''; $('news').onclick = () => { if (n.i !== undefined) { view.centre(n.i % N + .5, (n.i / N | 0) + .5); view.pick = n.i; if (tool === 'look') card('look'); } }; }
