@@ -9,7 +9,7 @@ let city, tool = 'look', speed = 1, held = null, lastNews = null, open = null, s
 
 /* ---- tools ---- */
 const TOOLS = [['look', 'Inspect'], ['clear', 'Clear', PRICE.clear], ['road', 'Monorail', PRICE.road], ['wire', 'Power line', PRICE.wire], ['pipe', 'Heat pipe', PRICE.pipe], ['hab', 'Habitat', PRICE.zone], ['com', 'Commerce', PRICE.zone], ['ind', 'Industry', PRICE.zone],
-  ...['turbine', 'methane', 'fusion', 'heat', 'security', 'rescue'].map(t => [t, STRUCTS[t].name, STRUCTS[t].cost]), ['parks', 'Parks', 'More'], ['fun', 'Entertainment', 'More'], ...['frontier', 'cargo', 'passenger'].map(t => [t, STRUCTS[t].name, STRUCTS[t].cost])];
+  ...['turbine', 'methane', 'orbital', 'fusion', 'heat', 'security', 'rescue'].map(t => [t, STRUCTS[t].name, STRUCTS[t].cost]), ['parks', 'Parks', 'More'], ['fun', 'Entertainment', 'More'], ...['frontier', 'cargo', 'passenger'].map(t => [t, STRUCTS[t].name, STRUCTS[t].cost])];
 /* these two buttons open a list of places to choose from */
 const MENUS = {
   parks: { text: 'Parks raise the land value around them, which brings taller buildings. Bigger parks reach further.', sets: [['1 by 1', ['garden', 'playground', 'fountain', 'dome']], ['2 by 2', ['pond', 'sculpture', 'courts']], ['3 by 3', ['grand', 'lakepark', 'botanic']]] },
@@ -137,7 +137,7 @@ function look() {
   const grade = (v, w) => w[v < 15 ? 0 : v < 35 ? 1 : v < 60 ? 2 : 3];
   if (s) {
     const S = STRUCTS[s.type]; name = S.name; rows.push(['Upkeep', num(S.upkeep) + ' a month']);
-    if (S.heat) rows.push(['Heats', `about ${S.heat / 4} plots`]); if (S.mw) rows.push(['Supplies', S.mw + ' MW']); if (S.settlers) rows.push(['Can land', `up to ${Math.round(S.settlers)} settlers a month`]);
+    if (S.heat) rows.push(['Heats', `about ${S.heat / 4} plots`]); if (S.mw) rows.push(['Supplies', S.mw + ' MW']); if (s.type === 'orbital') rows.push(['Source', 'Solar panels in orbit, above the haze']); if (S.settlers) rows.push(['Can land', `up to ${Math.round(S.settlers)} settlers a month`]);
     if (S.group === 'park') rows.push(['Raises land value', S.size > 1 ? 'Up to 8 tiles away' : 'Up to 4 tiles away']);
     if (S.fun) { rows.push(['Visitors', num(s.crowd)], ['Tickets', num(s.crowd * Sim.TICKET) + ' a month']); if (s.on && s.road < 0) why = 'Closed. It needs a monorail, joined to the spaceport, within 3 tiles.'; else if (s.on && s.crowd < S.fun * .5) why = 'Half empty. There are not enough residents for this many places, or there are others of the same kind.'; }
     if (!s.on) why = S.fun ? 'Closed. It needs power.' : S.group === 'port' ? 'No power, so it is working at a quarter of its capacity.' : 'No power, so it does nothing.';

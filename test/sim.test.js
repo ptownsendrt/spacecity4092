@@ -34,6 +34,10 @@ test('powered rooftop greenhouses lower pollution a little', () => {
 test('heat pipes let buildings become towers, and cold ones stay small', () => {
   const towers = c => c.lvl.reduce((n, l) => n + (l > 3), 0), a = play(5, 'passenger', 8, { cold: 1 }).c, b = play(5, 'passenger', 8).c;
   assert.equal(towers(a), 0); assert.ok(a.pop > 800, 'cold pop ' + a.pop); assert.ok(towers(b) > 20, 'towers ' + towers(b)); assert.ok(b.pop > a.pop); });
+test('an orbital solar receiver runs a city cleanly, and sits between methane and fusion', () => {
+  const c = starter(), { methane: m, orbital: o, fusion: f } = S.STRUCTS; run(c, 12); const smog = c.dirt[at(43, 25)]; put(c, 'clear', 42, 24); put(c, 'orbital', 42, 24); assert.equal(c.mwMade, 200);
+  run(c, 12); assert.ok(c.pop > 200 && c.dark === 0, 'pop ' + c.pop); assert.ok(c.dirt[at(43, 25)] < smog / 2, c.dirt[at(43, 25)] + ' from ' + smog); assert.deepEqual(City.load(c.save()).save(), c.save());
+  for (const k of [s => s.cost, s => s.mw, s => -s.cost / s.mw, s => -s.upkeep / s.mw]) assert.ok(k(m) < k(o) && k(o) < k(f)); });
 test('heat needs a powered plant and joined pipes, and runs short', () => {
   const c = starter(); put(c, 'heat', 42, 19); assert.equal(c.heated.some(Boolean), false); put(c, 'pipe', 42, 21, 24, 21); assert.equal(c.heatMade, 0);
   put(c, 'wire', 44, 20, 44, 23); assert.equal(c.heatMade, 600); assert.ok(c.heated[at(24, 22)] && c.heated[at(35, 24)]);
