@@ -87,4 +87,19 @@ test('the server can be full, and backups open', async t => {
   execFileSync(process.execPath, [path.join(__dirname, 'backup.js'), cfg.db, path.join(dir, 'copies')]); const f = fs.readdirSync(path.join(dir, 'copies')); assert.equal(f.length, 1);
   const s = new Store(path.join(dir, 'copies', f[0])); assert.equal(s.cities(1).length, 1); s.close();
 });
-test('settings are checked', () => { assert.throws(() => settings({ BASE_URL: 'http://city.test' })); assert.throws(() => settings({ BASE_URL: 'https://city.test/game' })); assert.equal(settings({ BASE_URL: 'https://city.test' }).google, null); });
+test('a second address shares the accounts and signs in on its own', async t => {
+  const { client, mails, google } = await setup(t, { others: ['https://two.test'] }), a = client(), b = client('10.0.0.2'), two = { origin: 'https://two.test', 'x-forwarded-host': 'evil.test, two.test' };
+  await a.mail('ann@b.test');
+  assert.equal((await b.go('POST', '/api/link', { email: 'ann@b.test' }, two)).status, 200); const token = mails.at(-1).text.match(/https:\/\/two\.test\/#link=(\S+)/)[1];
+  assert.equal((await b.go('POST', '/api/link/use', { token, go: true }, two)).status, 200);
+  assert.deepEqual((await b.go('GET', '/api/me', null, two)).o.me.email, (await a.go('GET', '/api/me')).o.me.email);
+  const back = async h => new URL((await client().go('GET', '/auth/google', null, h)).h.get('location')).searchParams.get('redirect_uri');
+  assert.equal(await back(two), 'https://two.test/auth/google/back'); assert.equal(await back({ 'x-forwarded-host': 'evil.test' }), 'https://city.test/auth/google/back');
+  const c = client('10.0.0.3'), u = new URL((await c.go('GET', '/auth/google', null, two)).h.get('location'));
+  google.claims = { iss: 'https://accounts.google.com', aud: 'cid', exp: Date.now() / 1000 + 600, nonce: u.searchParams.get('nonce'), sub: '9', email: 'ann@b.test', email_verified: true };
+  await c.go('GET', '/auth/google/back?code=x&state=' + u.searchParams.get('state'), null, two); assert.equal(new URLSearchParams(google.asked).get('redirect_uri'), 'https://two.test/auth/google/back');
+  assert.equal((await c.go('GET', '/api/me', null, two)).o.me.email, 'ann@b.test');
+  for (const h of [{ origin: 'https://two.test' }, { ...two, origin: 'https://city.test' }, { origin: 'https://evil.test', 'x-forwarded-host': 'evil.test' }]) assert.equal((await b.go('POST', '/api/link', { email: 'x@b.test' }, h)).status, 403);
+});
+
+test('settings are checked', () => { assert.deepEqual(settings({ BASE_URL: 'https://city.test', OTHER_URLS: 'https://two.test, https://three.test/' }).others, ['https://two.test', 'https://three.test']); assert.throws(() => settings({ BASE_URL: 'https://city.test', OTHER_URLS: 'http://two.test' })); assert.throws(() => settings({ BASE_URL: 'http://city.test' })); assert.throws(() => settings({ BASE_URL: 'https://city.test/game' })); assert.equal(settings({ BASE_URL: 'https://city.test' }).google, null); });

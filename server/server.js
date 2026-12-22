@@ -8,11 +8,16 @@ const { Store, LIMITS, LINK_MINUTES, SESSION_DAYS, token } = require('./store.js
 const MAX_BODY = 400e3, MAX_CITY = 1.5e6;
 
 function settings(env = process.env) {
-  const base = new URL(env.BASE_URL || 'http://localhost:4092');
-  if (base.pathname !== '/') throw new Error('BASE_URL must be an address of its own, such as https://city.example.com, with no folder after it');
-  if (base.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(base.hostname)) throw new Error('BASE_URL must start with https://');
+  const address = (name, text) => {
+    const u = new URL(text);
+    if (u.pathname !== '/') throw new Error(name + ' must be an address of its own, such as https://city.example.com, with no folder after it');
+    if (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname)) throw new Error(name + ' must start with https://');
+    return u;
+  };
+  const base = address('BASE_URL', env.BASE_URL || 'http://localhost:4092'), others = (env.OTHER_URLS || '').split(/[\s,]+/).filter(Boolean).map(x => address('OTHER_URLS', x));
+  if (others.some(u => u.protocol !== base.protocol)) throw new Error('OTHER_URLS must start the same way as BASE_URL');
   return {
-    origin: base.origin, secure: base.protocol === 'https:', host: env.HOST || '127.0.0.1', port: +(env.PORT || 4092),
+    origin: base.origin, others: others.map(u => u.origin), secure: base.protocol === 'https:', host: env.HOST || '127.0.0.1', port: +(env.PORT || 4092),
     db: env.DB_PATH || path.join(__dirname, 'spacecity.db'), web: env.WEB_ROOT || path.join(__dirname, '..'), maxUsers: +(env.MAX_USERS || 500), mailsPerDay: +(env.MAILS_PER_DAY || 200),
     google: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? { id: env.GOOGLE_CLIENT_ID, secret: env.GOOGLE_CLIENT_SECRET, auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token' } : null,
     smtp: env.SMTP_URL && env.MAIL_FROM ? { url: env.SMTP_URL, from: env.MAIL_FROM, key: env.DKIM_KEY_FILE ? fs.readFileSync(env.DKIM_KEY_FILE, 'utf8') : null } : null,
@@ -64,6 +69,9 @@ function create(cfg, deps = {}) {
   const limits = { any: new Limit(240, 1), save: new Limit(40, 1), sign: new Limit(20, 15), mailIp: new Limit(8, 60), mailTo: new Limit(4, 60), mailDay: new Limit(cfg.mailsPerDay, 1440) };
   const chores = setInterval(() => { store.tidy(); Object.values(limits).forEach(l => l.sweep()); }, 6e5); chores.unref();
 
+  // the address this visitor used: one of ours, as Apache reports it, or else the main one. A visitor cannot make up another.
+  const sites = new Map([cfg.origin, ...cfg.others].map(o => [new URL(o).host, o]));
+  const site = req => sites.get((req.headers['x-forwarded-host'] || '').split(',').at(-1).trim().toLowerCase()) || cfg.origin;
   const cookie = (name, value, seconds) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${cfg.secure ? '; Secure' : ''}`;
   const readCookie = (req, name) => { for (const c of (req.headers.cookie || '').split(';')) { const k = c.indexOf('='); if (c.slice(0, k).trim() === name) return c.slice(k + 1).trim(); } };
   const signIn = user => cookie(NAME, store.openSession(user), SESSION_DAYS * 86400);
@@ -104,7 +112,7 @@ function create(cfg, deps = {}) {
     if (!cfg.google) throw new Refuse(404, 'Google sign-in is not set up.');
     if (!limits.sign.ok(visitor(req))) throw many();
     const state = token(), nonce = token(), verifier = token(), u = new URL(cfg.google.auth);
-    u.search = new URLSearchParams({ client_id: cfg.google.id, redirect_uri: cfg.origin + '/auth/google/back', response_type: 'code', scope: 'openid email', state, nonce, prompt: 'select_account',
+    u.search = new URLSearchParams({ client_id: cfg.google.id, redirect_uri: site(req) + '/auth/google/back', response_type: 'code', scope: 'openid email', state, nonce, prompt: 'select_account',
       code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' });
     res.writeHead(302, { Location: u.href, 'Set-Cookie': cookie(HOP, [state, nonce, verifier].join('.'), 600), 'Cache-Control': 'no-store' }).end();
   }
@@ -114,7 +122,7 @@ function create(cfg, deps = {}) {
     if (!cfg.google || !limits.sign.ok(visitor(req))) return back('failed');
     if (!state || !verifier || got.length !== state.length || !timingSafeEqual(Buffer.from(got), Buffer.from(state)) || !code) return back(url.searchParams.has('error') ? 'cancelled' : 'failed');
     try {
-      const r = await ask(cfg.google.token, { method: 'POST', signal: AbortSignal.timeout(10e3), body: new URLSearchParams({ code, client_id: cfg.google.id, client_secret: cfg.google.secret, redirect_uri: cfg.origin + '/auth/google/back', grant_type: 'authorization_code', code_verifier: verifier }) });
+      const r = await ask(cfg.google.token, { method: 'POST', signal: AbortSignal.timeout(10e3), body: new URLSearchParams({ code, client_id: cfg.google.id, client_secret: cfg.google.secret, redirect_uri: site(req) + '/auth/google/back', grant_type: 'authorization_code', code_verifier: verifier }) });
       if (!r.ok) throw new Error('Google answered ' + r.status);
       // This token came straight from Google over https, which is what proves it, so its contents are checked but not its signature
       const id = JSON.parse(Buffer.from((await r.json()).id_token.split('.')[1], 'base64url'));
@@ -131,7 +139,7 @@ function create(cfg, deps = {}) {
     const email = emailOf((await body(req)).email); if (!email) throw new Refuse(400, 'That email address does not look right.');
     if (!limits.mailIp.ok(visitor(req)) || !limits.mailTo.ok(email) || !limits.mailDay.ok('all')) throw many();
     // the token sits after a #, so it never reaches any server log
-    const link = `${cfg.origin}/#link=${store.makeLink(email)}`;
+    const link = `${site(req)}/#link=${store.makeLink(email)}`;
     try { await mailer.sendMail({ from: cfg.smtp.from, to: { address: email, name: '' }, subject: 'Your Spacecity 4092 sign-in link', text: `Open this link to sign in to Spacecity 4092:\n\n${link}\n\nIt works once, within ${LINK_MINUTES} minutes. If you did not ask for it, you can ignore this email.\n` }); }
     catch (e) { warn('Mail failed:', e.message); throw new Refuse(502, 'The email could not be sent. Try again later.'); }
     return { sent: true };
@@ -150,7 +158,7 @@ function create(cfg, deps = {}) {
   async function api(req, res, url) {
     const p = url.pathname, m = req.method, who = visitor(req);
     if (!limits.any.ok(who)) throw many();
-    if (m !== 'GET' && req.headers.origin !== cfg.origin) throw new Refuse(403, 'That request came from another site.');      // stops other sites acting as the player
+    if (m !== 'GET' && req.headers.origin !== site(req)) throw new Refuse(403, 'That request came from another site.');      // stops other sites acting as the player
     const key = readCookie(req, NAME), me = key && store.session(key);
     if (me?.fresh) res.setHeader('Set-Cookie', cookie(NAME, key, SESSION_DAYS * 86400));
     if (p === '/api/me' && m === 'GET') return { google: !!cfg.google, email: !!mailer, limits: LIMITS, me: me ? { id: me.id, email: me.email } : null, cities: me ? store.cities(me.id) : [] };
@@ -225,7 +233,7 @@ function create(cfg, deps = {}) {
 if (require.main === module) {
   process.umask(0o077);
   const cfg = settings(), app = create(cfg);
-  app.server.listen(cfg.port, cfg.host, () => console.log(`Spacecity 4092 on ${cfg.host}:${cfg.port} for ${cfg.origin}. Google sign-in ${cfg.google ? 'on' : 'off'}, email sign-in ${cfg.smtp ? 'on' : 'off'}.`));
+  app.server.listen(cfg.port, cfg.host, () => console.log(`Spacecity 4092 on ${cfg.host}:${cfg.port} for ${[cfg.origin, ...cfg.others].join(' and ')}. Google sign-in ${cfg.google ? 'on' : 'off'}, email sign-in ${cfg.smtp ? 'on' : 'off'}.`));
   app.server.on('error', e => { console.error(e.message); process.exit(1); });
   for (const s of ['SIGTERM', 'SIGINT']) process.once(s, () => app.stop().then(() => process.exit(0)));
 }

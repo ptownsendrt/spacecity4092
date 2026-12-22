@@ -1,5 +1,7 @@
 # Putting Spacecity 4092 on your AlmaLinux server
 
+The game will work at two addresses, with the same accounts and cities: `spacecity.philtownsend.net` and `spacecity.completeawesomeness.com`.
+
 The game runs as one small service beside the others you add later. It has its own user, its own copy of Node.js and its own folder, and it listens only on this machine, on port 4092. Apache passes visitors to it. It is limited to 300 MB of memory and 60% of one processor core. In a test it used about 75 MB.
 
 Everything it adds:
@@ -15,9 +17,9 @@ Everything it adds:
 
 Run every command below as root.
 
-## 1. Point the address at the server
+## 1. Point both addresses at the server
 
-Where you manage `philtownsend.net`, add an **A record** named `spacecity` with your server's IP address. If the server also has an IPv6 address, add an AAAA record for it. Do this first, because it can take a while to reach everyone.
+Where you manage `philtownsend.net`, add an **A record** named `spacecity` with your server's IP address. Do the same where you manage `completeawesomeness.com`. If the server also has an IPv6 address, add an AAAA record beside each one. Do this first, because it can take a while to reach everyone.
 
 ## 2. Install the game
 
@@ -38,6 +40,7 @@ It ends with "Spacecity 4092 is running on port 4092". Visitors cannot reach it 
 dnf install -y httpd mod_ssl epel-release
 dnf install -y certbot python3-certbot-apache
 cp deploy/apache.conf /etc/httpd/conf.d/spacecity.conf
+cp deploy/apache-second.conf /etc/httpd/conf.d/spacecity-second.conf
 setsebool -P httpd_can_network_connect 1
 systemctl enable --now httpd
 apachectl configtest
@@ -56,22 +59,26 @@ Some VPS providers have a second firewall in their control panel. If yours does,
 
 ## 4. Turn on https
 
-Once the address from step 1 works:
+Once the addresses from step 1 work:
 
 ```
 certbot --apache -d spacecity.philtownsend.net --redirect
+certbot --apache -d spacecity.completeawesomeness.com --redirect
 systemctl enable --now certbot-renew.timer
 ```
 
-It asks for a contact email and sets everything up. The second line renews the certificate by itself. Now open https://spacecity.philtownsend.net and the game should be there. Saving online starts working after step 5.
+It asks for a contact email and sets everything up. Each address has its own certificate, so if one is not ready yet, run its line later. The last line renews the certificates by itself. Now open https://spacecity.philtownsend.net and https://spacecity.completeawesomeness.com and the game should be on both. Saving online starts working after step 5.
+
+Players sign in once on each address and find the same cities. A city played without signing in stays in the browser, on the address where it was played.
 
 ## 5. Google sign-in
 
 1. Open https://console.cloud.google.com and make a project.
 2. Open **Google Auth Platform** and fill in the app name and contact email. For the audience, choose **External**.
-3. Under **Clients**, create a client of type **Web application**. As the authorized redirect URI, enter exactly `https://spacecity.philtownsend.net/auth/google/back`
+3. Under **Clients**, create a client of type **Web application**. As authorized redirect URIs, add both of these, exactly: `https://spacecity.philtownsend.net/auth/google/back` and `https://spacecity.completeawesomeness.com/auth/google/back`
 4. Put the client ID and client secret in `/etc/spacecity.env`, for example with `nano /etc/spacecity.env`, then run `systemctl restart spacecity`
-5. Under **Audience**, press **Publish app**, so that anyone with a Google account can sign in.
+5. Under **Branding**, check that `philtownsend.net` and `completeawesomeness.com` are both among the authorized domains.
+6. Under **Audience**, press **Publish app**, so that anyone with a Google account can sign in.
 
 The game asks Google only for the player's email address.
 
@@ -94,7 +101,7 @@ bash deploy/mail-setup.sh
 
 Postfix is set up only to send. It takes mail from programs on this server and nothing from outside, so there is no port to open.
 
-The script then prints three TXT records to add where you manage `philtownsend.net`, and the reverse DNS name to set at your VPS provider. They all belong to `spacecity.philtownsend.net`, so email you use on `philtownsend.net` itself is not affected. Some DNS providers show the name without the `.philtownsend.net` part. If yours limits a record to 255 characters, split the long `game._domainkey` value into two quoted parts.
+The script then prints three TXT records to add where you manage `philtownsend.net`, and the reverse DNS name to set at your VPS provider. They all belong to `spacecity.philtownsend.net`, so email you use on `philtownsend.net` itself is not affected. Sign-in emails always come from that address, also for players on `spacecity.completeawesomeness.com`, so that one needs no email records. Some DNS providers show the name without the `.philtownsend.net` part. If yours limits a record to 255 characters, split the long `game._domainkey` value into two quoted parts.
 
 When the records are in place, which can take an hour or more, send yourself a test:
 
@@ -157,4 +164,4 @@ userdel spacecity
 systemctl daemon-reload
 ```
 
-Also delete `/etc/httpd/conf.d/spacecity.conf` and `spacecity-le-ssl.conf`, then run `systemctl reload httpd`
+Also delete every `spacecity*.conf` file in `/etc/httpd/conf.d/`, then run `systemctl reload httpd`

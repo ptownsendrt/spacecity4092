@@ -20,6 +20,7 @@ and read the data that accounts and server saves will use.
 - `main` is the current work. `live` is what the server runs. The server follows `live` and updates itself within about a minute.
 - To go live: commit to `main`, then `NODE=/path/to/node24 bash deploy/go-live.sh`. It runs the tests, moves `live`, and waits until the site shows the new version.
 - To take a version back: `git revert` it on `main` and go live again. Never take back a change to the save format (`SAVE_VERSION` in `js/sim.js`) that way: older code cannot open newer saves.
+- The game answers at two addresses: `BASE_URL` and `OTHER_URLS` in `/etc/spacecity.env`. `site()` in `server/server.js` picks the one a visitor used.
 - `deploy/` holds the server setup. `deploy/SETUP.md` is the guide. Changes to the `.service` and `.timer` files, or to `deploy/auto-update/`, do not apply themselves: the owner has to run a command on the server.
 - The database only moves forward (`TABLES` in `server/store.js`), so a new step must not break the version before it.
 - `server/node_modules` is committed on purpose, so the server never installs packages.
