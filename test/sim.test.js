@@ -39,6 +39,10 @@ test('heat needs a powered plant and joined pipes, and runs short', () => {
   put(c, 'wire', 44, 20, 44, 23); assert.equal(c.heatMade, 600); assert.ok(c.heated[at(24, 22)] && c.heated[at(35, 24)]);
   put(c, 'unpipe', 33, 21); assert.ok(!c.heated[at(24, 22)] && c.heated[at(35, 24)]); assert.ok(c.road[at(33, 21)]);
   c.lvl.forEach((_, i) => { if (c.zone[i]) c.lvl[i] = 5; }); c.structs.find(s => s && s.type === 'heat'); S.STRUCTS.heat.heat = 20; c.powered.fill(1); c.shareHeat(); S.STRUCTS.heat.heat = 600; assert.ok(c.heatUsed > c.heatMade); });
+test('one heat pipe warms four tiles on each side, and the monorail still reaches three', () => {
+  const c = starter(); put(c, 'heat', 42, 19); put(c, 'wire', 44, 20, 44, 23); put(c, 'pipe', 41, 20, 24, 20); put(c, 'hab', 26, 14, 28, 19); put(c, 'hab', 26, 25, 28, 25);
+  assert.ok(c.heated[at(27, 16)] && c.heated[at(27, 24)]); assert.ok(!c.heated[at(27, 15)] && !c.heated[at(27, 25)]);
+  assert.ok(c.access[at(27, 18)] >= 0 && c.access[at(27, 24)] >= 0); assert.ok(c.access[at(27, 17)] < 0 && c.access[at(27, 25)] < 0); });
 test('saves from before heating still load, towers and all', () => {
   const o = play(5, 'passenger', 6).c.save(); delete o.pipe; const c = City.load(o), was = c.pop; run(c, 6); assert.ok(c.pop > was * .8, was + ' -> ' + c.pop); });
 test('a city saved on the first, smaller map opens in the middle of the new one', () => {

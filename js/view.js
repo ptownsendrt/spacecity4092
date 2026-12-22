@@ -230,9 +230,20 @@ class View {
       g.save(); g.translate(x, p[1]); g.scale(s.side * m, m); g.drawImage(spr.at(m, this.dark > .5 ? 'night' : 'c'), -96, -60, spr.w, spr.t); g.restore();
     }
   }
+  /* the area a new pipe would heat, tinted and outlined while it is being laid */
+  warmth(tiles, k, P) {
+    const g = this.g, R = Sim.HEAT_REACH, on = new Set();
+    for (const i of tiles) { const x = i % N, y = i / N | 0; for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) if (inside(x + a, y + b)) on.add(at(x + a, y + b)); }
+    g.fillStyle = '#ff9a3c'; g.globalAlpha = .26; for (const i of on) { this.tilePath(i % N, i / N | 0); g.fill(); }
+    const has = (x, y) => inside(x, y) && on.has(at(x, y)), edge = (...q) => { g.moveTo(...P(q[0], q[1])); g.lineTo(...P(q[2], q[3])); };
+    g.globalAlpha = 1; g.beginPath(); for (const i of on) { const x = i % N, y = i / N | 0;
+      if (!has(x, y - 1)) edge(x, y, x + 1, y); if (!has(x, y + 1)) edge(x, y + 1, x + 1, y + 1); if (!has(x - 1, y)) edge(x, y, x, y + 1); if (!has(x + 1, y)) edge(x + 1, y, x + 1, y + 1); }
+    g.strokeStyle = '#ffd27a'; g.lineWidth = 2 * this.d; g.stroke();
+  }
   drawGhost(k, P) {
     const G = this.ghost, g = this.g; if (!G) return;
     const S = STRUCTS[G.tool], col = G.ok ? '#7df0e0' : '#ff5a4d';
+    if (G.tool === 'pipe' && G.ok) this.warmth(G.tiles, k, P);
     g.fillStyle = col; g.globalAlpha = .42; for (const i of G.tiles) { this.tilePath(i % N, i / N | 0); g.fill(); } g.globalAlpha = 1;
     if (G.tool === 'pipe') { g.globalAlpha = .9; for (const i of G.tiles) { const p = P(i % N + .5, (i / N | 0) + .5); g.beginPath(); g.arc(...p, 5 * k, 0, 7); g.fillStyle = '#ffd9a0'; g.fill(); } g.globalAlpha = 1; }
     if (S) { if (S.reach) { const p = P(G.x + S.size / 2, G.y + S.size / 2); g.beginPath(); g.ellipse(p[0], p[1], S.reach * 45.25 * k, S.reach * 22.6 * k, 0, 0, 7); g.strokeStyle = '#fff6e0'; g.setLineDash([8, 6]); g.lineWidth = 2; g.stroke(); g.setLineDash([]); }
