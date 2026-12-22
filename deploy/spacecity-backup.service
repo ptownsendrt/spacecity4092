@@ -1,0 +1,17 @@
+[Unit]
+Description=Back up Spacecity 4092 saves
+
+[Service]
+Type=oneshot
+User=spacecity
+Group=spacecity
+ExecStart=/opt/spacecity/node/bin/node /opt/spacecity/app/server/backup.js /var/lib/spacecity/spacecity.db /var/lib/spacecity/backups
+StateDirectory=spacecity
+StateDirectoryMode=0700
+UMask=0077
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes

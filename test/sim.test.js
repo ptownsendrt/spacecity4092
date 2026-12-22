@@ -1,0 +1,59 @@
+const test = require('node:test'), assert = require('node:assert');
+const S = require('../js/sim.js'), { City, at, NN } = S, { play } = require('./bot.js');
+const flat = (seed = 1) => { const c = new City(seed); c.terr.fill(0); c.refresh(); return c; };
+const put = (c, t, ...a) => { const p = c.plan(t, ...a); assert.ok(p.ok, t + ': ' + p.why); c.build(p); };
+const run = (c, months) => { for (let i = 0; i < months * 4; i++) c.step(); };
+const starter = () => { const c = flat();
+  put(c, 'frontier', 20, 20); put(c, 'road', 23, 21, 45, 21); put(c, 'methane', 42, 24);
+  put(c, 'hab', 24, 22, 30, 24); put(c, 'com', 31, 22, 34, 24); put(c, 'ind', 35, 22, 41, 24); return c; };
+
+test('a spaceport has to come first', () => {
+  const c = flat(); for (const t of ['road', 'hab', 'methane', 'wire', 'clear']) assert.equal(c.plan(t, 5, 5).ok, false);
+  c.step(); assert.equal(c.tick, 0); put(c, 'frontier', 5, 5); assert.ok(c.plan('road', 9, 9).ok); });
+test('the only spaceport cannot be cleared', () => { const c = flat(); put(c, 'frontier', 5, 5); assert.equal(c.plan('clear', 5, 5, 6, 6).ok, false); });
+test('planning changes nothing and building charges the quoted price', () => {
+  const c = flat(); put(c, 'frontier', 5, 5); const a = JSON.stringify(c.save()), p = c.plan('road', 10, 10, 20, 15);
+  assert.equal(JSON.stringify(c.save()), a); const f = c.funds; c.build(p); assert.equal(f - c.funds, p.cost); assert.equal(p.cost, 160); });
+test('a connected, powered city grows', () => { const c = starter(); run(c, 24); assert.ok(c.pop > 200, 'pop ' + c.pop); assert.ok(c.jobsC > 0 && c.jobsI > 0); });
+test('no road or no power means no growth', () => {
+  let c = flat(); put(c, 'frontier', 5, 5); put(c, 'road', 8, 6, 20, 6); put(c, 'hab', 9, 7, 15, 9); run(c, 12); assert.equal(c.pop, 0);
+  c = flat(); put(c, 'frontier', 5, 5); put(c, 'methane', 30, 30); put(c, 'hab', 33, 30, 38, 34); run(c, 12); assert.equal(c.pop, 0); });
+test('a city declines when its power goes', () => { const c = starter(); run(c, 24); const was = c.pop; put(c, 'clear', 42, 24); run(c, 24); assert.ok(c.pop < was / 3, was + ' -> ' + c.pop); });
+test('punishing taxes drive people out', () => { const c = starter(); run(c, 24); const was = c.pop; c.tax = [0, 20, 20, 20]; run(c, 36); assert.ok(c.pop < was * .6, was + ' -> ' + c.pop); });
+test('a save continues exactly like the original', () => {
+  const c = starter(); run(c, 30); const d = City.load(JSON.parse(JSON.stringify(c.save()))); run(c, 24); run(d, 24);
+  assert.deepEqual(d.save(), c.save()); });
+test('merged buildings stay whole', () => { const { c } = play(5, 'passenger', 8); let m = 0;
+  for (let i = 0; i < NN; i++) { if (c.lvl[i] >= 4) assert.ok(c.anc[i]); if (c.anc[i] === i + 1) { m++; for (const j of c.block(i)) { assert.equal(c.anc[j], i + 1); assert.equal(c.lvl[j], c.lvl[i]); assert.equal(c.zone[j], c.zone[i]); } } } assert.ok(m > 5); });
+test('every kind of spaceport can support a city on several maps', () => {
+  for (const seed of [2, 9, 31]) for (const p of ['frontier', 'cargo', 'passenger']) { const { c } = play(seed, p, 6); assert.ok(c.pop > 1200 && c.funds > 0, `${seed} ${p} pop ${c.pop} funds ${c.funds}`); } });
+test('powered rooftop greenhouses lower pollution a little', () => {
+  const c = starter(); run(c, 24); let n = 0; for (let i = 0; i < NN; i++) n += c.garden(i) && c.powered[i]; assert.ok(n > 5);
+  c.surroundings(); const sum = () => c.dirt.reduce((a, b) => a + b, 0), clean = sum(); c.garden = () => false; c.surroundings(); const dirty = sum();
+  assert.ok(clean < dirty && clean > dirty * .7, clean + ' of ' + dirty); });
+test('heat pipes let buildings become towers, and cold ones stay small', () => {
+  const towers = c => c.lvl.reduce((n, l) => n + (l > 3), 0), a = play(5, 'passenger', 8, { cold: 1 }).c, b = play(5, 'passenger', 8).c;
+  assert.equal(towers(a), 0); assert.ok(a.pop > 800, 'cold pop ' + a.pop); assert.ok(towers(b) > 20, 'towers ' + towers(b)); assert.ok(b.pop > a.pop); });
+test('heat needs a powered plant and joined pipes, and runs short', () => {
+  const c = starter(); put(c, 'heat', 42, 19); assert.equal(c.heated.some(Boolean), false); put(c, 'pipe', 42, 21, 24, 21); assert.equal(c.heatMade, 0);
+  put(c, 'wire', 44, 20, 44, 23); assert.equal(c.heatMade, 600); assert.ok(c.heated[at(24, 22)] && c.heated[at(35, 24)]);
+  put(c, 'unpipe', 33, 21); assert.ok(!c.heated[at(24, 22)] && c.heated[at(35, 24)]); assert.ok(c.road[at(33, 21)]);
+  c.lvl.forEach((_, i) => { if (c.zone[i]) c.lvl[i] = 5; }); c.structs.find(s => s && s.type === 'heat'); S.STRUCTS.heat.heat = 20; c.powered.fill(1); c.shareHeat(); S.STRUCTS.heat.heat = 600; assert.ok(c.heatUsed > c.heatMade); });
+test('saves from before heating still load, towers and all', () => {
+  const o = play(5, 'passenger', 6).c.save(); delete o.pipe; const c = City.load(o), was = c.pop; run(c, 6); assert.ok(c.pop > was * .8, was + ' -> ' + c.pop); });
+test('a city saved on the first, smaller map opens in the middle of the new one', () => {
+  const o = JSON.parse(require('node:fs').readFileSync(__dirname + '/old-city.json')), c = City.load(o), E = S.EDGE; assert.equal(o.v, 1); assert.equal(c.pop, 13564); assert.equal(c.save().v, 2);
+  for (const [k, s] of o.structs.entries()) if (s) { const n = S.STRUCTS[s.type].size; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) assert.equal(c.st[at(s.x + E + x, s.y + E + y)], k + 1); }
+  for (let i = 0; i < NN; i++) if (c.anc[i]) assert.ok(c.block(c.anc[i] - 1).includes(i)); run(c, 24); assert.ok(c.pop > 13000, 'pop ' + c.pop);
+  const d = City.load(JSON.parse(JSON.stringify(c.save()))); assert.equal(d.pop, c.pop); });
+test('entertainment stays shut until 500 residents, and then stays open', () => {
+  const c = starter(); c.funds = 1e5; assert.equal(c.plan('arcade', 24, 25).ok, false); assert.match(c.plan('arcade', 24, 25).why, /500/); assert.ok(c.plan('garden', 24, 25).ok);
+  c.lvl.forEach((_, i) => { if (c.zone[i] === S.HAB) c.lvl[i] = 5; }); c.count(); c.month(); assert.ok(c.pop > 500); assert.ok(c.plan('arcade', 24, 25).ok); assert.ok(c.log.some(e => /Entertainment/.test(e.text)));
+  c.lvl.fill(0); c.count(); assert.ok(c.plan('arcade', 24, 25).ok); });
+test('venues need power and a monorail, please residents and sell tickets', () => {
+  const c = starter(); run(c, 24); c.rank = 1; c.funds = 1e5; const base = c.approval; put(c, 'arcade', 24, 20); assert.equal(c.visitors, 0); put(c, 'wire', 24, 21); assert.ok(c.visitors > 0); assert.ok(c.budget().tickets > 0 && c.budget().venues === 12); assert.ok(c.approval > base);
+  const one = c.funFor; put(c, 'arcade', 25, 20); const twin = c.funFor - one; put(c, 'gym', 26, 20); assert.ok(twin < one && c.funFor - one - twin > one);
+  put(c, 'zoo', 60, 60); const zoo = c.structs.find(s => s && s.type === 'zoo'); assert.equal(zoo.on, false); assert.equal(zoo.crowd, 0); assert.ok(c.advice().some(a => a.id === 'shut')); });
+test('parks lift land value, and bigger ones reach further', () => {
+  const gain = (t, d) => { const c = flat(); put(c, 'frontier', 5, 5); c.funds = 1e5; const n = S.STRUCTS[t].size, i = at(40 + n + d, 41), was = c.value[i]; put(c, t, 40, 40); return c.value[i] - was; };
+  assert.ok(gain('garden', 0) > 5); assert.ok(gain('grand', 5) > 5, 'grand ' + gain('grand', 5)); assert.ok(gain('grand', 5) > gain('garden', 5) + 4); });

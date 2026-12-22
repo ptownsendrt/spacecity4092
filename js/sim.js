@@ -1,0 +1,671 @@
+/* Spacecity 4092: the city simulation. No drawing and no page code in here,
+   so it runs the same in a browser, in tests, and later on a server. */
+(function (root) {
+'use strict';
+const N = 96, NN = N * N;
+const OLD = 64, EDGE = (N - OLD) / 2;       // maps were 64 wide at first; those cities now sit in the middle of a bigger one
+const PLAIN = 0, LAKE = 1, CRAG = 2;
+const HAB = 1, COM = 2, IND = 3;
+const TICKS_PER_MONTH = 4, SAVE_VERSION = 2;
+
+/* People living in, or jobs provided by, one tile at each building level.
+   Levels 4 and 5 are 2x2 buildings; the figure is still per tile. */
+const HOLDS = [null, [0, 6, 14, 28, 60, 110], [0, 4, 10, 20, 45, 90], [0, 5, 10, 18, 30, 45]];
+const DRAWS = [null, [0, .1, .2, .35, .7, 1.2], [0, .1, .25, .45, .9, 1.6], [0, .3, .5, .8, 1.3, 1.9]];
+const VALUE_NEEDED = [null, [0, 0, 18, 28, 42, 58], [0, 0, 22, 34, 46, 62], [0, 0, 0, 8, 14, 24]];
+
+/* size is tiles per side; upkeep is credits a month; mw is power supplied, uses is power drawn */
+const STRUCTS = {
+  frontier:  { name: 'Frontier pad', group: 'port', size: 3, cost: 3000, upkeep: 25, settlers: 45, freight: 60, dirt: 6, uses: 0 },
+  cargo:     { name: 'Cargo port', group: 'port', size: 4, cost: 6000, upkeep: 70, settlers: 60, freight: 900, dirt: 26, uses: 2 },
+  passenger: { name: 'Passenger terminal', group: 'port', size: 4, cost: 9000, upkeep: 150, settlers: 160, freight: 80, dirt: 4, uses: 3 },
+  turbine:   { name: 'Wind turbine', group: 'power', size: 1, cost: 500, upkeep: 4, mw: 5, dirt: 0 },
+  methane:   { name: 'Methane plant', group: 'power', size: 3, cost: 3000, upkeep: 60, mw: 70, dirt: 44 },
+  fusion:    { name: 'Fusion reactor', group: 'power', size: 4, cost: 15000, upkeep: 260, mw: 420, dirt: 0 },
+  heat:      { name: 'Heat plant', group: 'heat', size: 2, cost: 1500, upkeep: 45, uses: 4, heat: 600, dirt: 5 },
+  security:  { name: 'Security post', group: 'civic', size: 2, cost: 600, upkeep: 45, uses: .6, reach: 13 },
+  rescue:    { name: 'Rescue station', group: 'civic', size: 2, cost: 600, upkeep: 45, uses: .6, reach: 13 },
+  /* parks: green is how much each tile lifts the land around it */
+  dome:       { name: 'Garden dome', group: 'park', size: 1, cost: 120, upkeep: 2, uses: .1, green: 1 },
+  garden:     { name: 'Pocket garden', group: 'park', size: 1, cost: 70, upkeep: 1, green: .7 },
+  playground: { name: 'Playground', group: 'park', size: 1, cost: 90, upkeep: 1, green: .75 },
+  fountain:   { name: 'Fountain square', group: 'park', size: 1, cost: 110, upkeep: 2, green: .85 },
+  pond:       { name: 'Pond park', group: 'park', size: 2, cost: 380, upkeep: 5, green: 1 },
+  sculpture:  { name: 'Sculpture garden', group: 'park', size: 2, cost: 420, upkeep: 5, green: 1 },
+  courts:     { name: 'Sports courts', group: 'park', size: 2, cost: 400, upkeep: 6, green: .9 },
+  grand:      { name: 'Grand park', group: 'park', size: 3, cost: 900, upkeep: 12, green: 1.1 },
+  botanic:    { name: 'Botanical garden', group: 'park', size: 3, cost: 1300, upkeep: 18, green: 1.3 },
+  lakepark:   { name: 'Lake park', group: 'park', size: 3, cost: 1000, upkeep: 12, green: 1.15 },
+  /* entertainment: fun is how many residents one venue keeps happy */
+  arcade:     { name: 'Arcade', group: 'fun', size: 1, cost: 400, upkeep: 12, uses: .4, fun: 250 },
+  gym:        { name: 'Gym', group: 'fun', size: 1, cost: 450, upkeep: 13, uses: .3, fun: 280 },
+  club:       { name: 'Music club', group: 'fun', size: 1, cost: 450, upkeep: 13, uses: .3, fun: 270 },
+  concert:    { name: 'Concert hall', group: 'fun', size: 2, cost: 1600, upkeep: 44, uses: 1, fun: 950 },
+  festival:   { name: 'Festival stage', group: 'fun', size: 3, cost: 4000, upkeep: 100, uses: 2, fun: 2200 },
+  cinema:     { name: 'Movie theater', group: 'fun', size: 2, cost: 1200, upkeep: 36, uses: .8, fun: 800 },
+  minigolf:   { name: 'Mini-golf park', group: 'fun', size: 2, cost: 750, upkeep: 18, uses: .3, fun: 450, green: .5 },
+  zoo:        { name: 'Zoo', group: 'fun', size: 4, cost: 6000, upkeep: 150, uses: 1.5, fun: 3200, green: .6 },
+  artmuseum:  { name: 'Art museum', group: 'fun', size: 2, cost: 1500, upkeep: 32, uses: .6, fun: 650, green: .4 },
+  fossils:    { name: 'Fossil museum', group: 'fun', size: 2, cost: 1600, upkeep: 34, uses: .6, fun: 700, green: .4 },
+  spacemuseum:{ name: 'Space museum', group: 'fun', size: 3, cost: 3400, upkeep: 78, uses: 1.2, fun: 1600, green: .4 },
+  football:   { name: 'Football stadium', group: 'fun', size: 4, cost: 8500, upkeep: 200, uses: 3, fun: 4400 },
+  baseball:   { name: 'Baseball park', group: 'fun', size: 4, cost: 7200, upkeep: 170, uses: 2.5, fun: 3700 },
+  soccer:     { name: 'Soccer stadium', group: 'fun', size: 4, cost: 7600, upkeep: 180, uses: 2.5, fun: 3900 },
+  basketball: { name: 'Basketball arena', group: 'fun', size: 3, cost: 5000, upkeep: 120, uses: 2, fun: 2700 },
+  kickball:   { name: 'Kickball field', group: 'fun', size: 3, cost: 2600, upkeep: 60, uses: .8, fun: 1300, green: .3 },
+};
+const FUN_FROM = 500, TICKET = .066;      // residents needed before entertainment opens, and what each happy one spends a month
+const PRICE = { road: 10, bridge: 60, wire: 5, wireLake: 25, pipe: 4, pipeLake: 20, zone: 10, crag: 25, clear: 3 };
+const LOAN = { amount: 10000, monthly: 500, months: 24, max: 3 };
+const RANKS = [[0, 'Outpost'], [500, 'Settlement'], [2000, 'Town'], [8000, 'City'], [25000, 'Capital'], [60000, 'Metropolis']];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const at = (x, y) => y * N + x;
+const inside = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
+const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+
+/* Which design stands on a plot. The view draws design pick(i) % DESIGNS; most designs carry a rooftop greenhouse.
+   BARE lists the ones that do not, by zone and level. test/look.js checks both tables against the pictures. */
+const pick = i => { const x = i % N - EDGE, y = (i / N | 0) - EDGE; return mix(x >= 0 && y >= 0 && x < OLD && y < OLD ? y * OLD + x : OLD * OLD + i); };      // tiles of the first, smaller map keep the designs they had
+const mix = i => { let h = Math.imul(i + 1, 0x9E3779B1); h ^= h >>> 15; h = Math.imul(h, 0x85EBCA6B); h ^= h >>> 13; h = Math.imul(h, 0xC2B2AE35); return (h ^ h >>> 16) >>> 0; };
+const DESIGNS = [0, [0, 18, 18, 18, 15, 15], [0, 18, 18, 18, 16, 16], [0, 18, 18, 18, 16, 16]];
+const BARE = [0,
+  [0, [0, 1, 2, 4, 7, 8, 13, 15, 17], [7, 8, 13, 15, 17], [4, 7, 8, 13, 15, 17], [9], [2, 9]],
+  [0, [2, 4, 8, 12, 15], [8, 12, 15], [2, 8, 12, 15, 16], [1, 2, 6, 8, 13], [2, 3, 6, 8, 13]],
+  [0, [6, 7, 8, 9, 10, 13, 14, 15], [2, 6, 7, 8, 9, 10, 13, 14], [6, 7, 8, 9, 10, 13, 14, 15], [4, 10], [4, 10]]];
+const GREENHOUSE = .8;                    // pollution each tile of rooftop greenhouse takes out of the air
+
+/* Repeated box blur. Spreads pollution, density and so on across the map. */
+function blur(src, r, passes) {
+  let a = Float32Array.from(src), b = new Float32Array(NN);
+  const w = 2 * r + 1;
+  for (let p = 0; p < passes; p++) {
+    for (let y = 0; y < N; y++) {
+      let s = 0;
+      for (let x = -r; x < N; x++) {
+        if (x + r < N) s += a[at(x + r, y)];
+        if (x - r - 1 >= 0) s -= a[at(x - r - 1, y)];
+        if (x >= 0) b[at(x, y)] = s / w;
+      }
+    }
+    for (let x = 0; x < N; x++) {
+      let s = 0;
+      for (let y = -r; y < N; y++) {
+        if (y + r < N) s += b[at(x, y + r)];
+        if (y - r - 1 >= 0) s -= b[at(x, y - r - 1)];
+        if (y >= 0) a[at(x, y)] = s / w;
+      }
+    }
+  }
+  return a;
+}
+
+function pack(arr) {            // run-length text, small enough to send to a server
+  let out = [], i = 0;
+  while (i < arr.length) {
+    let j = i; while (j < arr.length && arr[j] === arr[i]) j++;
+    out.push(j - i > 1 ? arr[i] + 'x' + (j - i) : '' + arr[i]); i = j;
+  }
+  return out.join(',');
+}
+function unpack(text, arr) {
+  let i = 0;
+  for (const part of text.split(',')) {
+    const [v, n] = part.split('x');
+    for (let k = n ? +n : 1; k-- && i < arr.length;) arr[i++] = +v;
+  }
+  if (i !== arr.length) throw new Error('Damaged save');
+  return arr;
+}
+
+class City {
+  constructor(seed = 1, name = 'New Meridian') {
+    this.seed = this.rng = seed >>> 0; this.name = name;
+    this.funds = 20000; this.tick = 0;
+    this.tax = [0, 7, 7, 7];
+    this.fund = { road: 100, security: 100, rescue: 100 };
+    this.loans = [];
+    this.terr = new Uint8Array(NN); this.zone = new Uint8Array(NN); this.lvl = new Uint8Array(NN);
+    this.road = new Uint8Array(NN); this.wire = new Uint8Array(NN);
+    this.pipe = new Uint8Array(NN);      // heat pipes, underground, so they can pass below anything
+    this.anc = new Int16Array(NN);       // 1 + index of the top corner of a merged 2x2 building
+    this.st = new Int16Array(NN);        // 1 + index into structs
+    this.structs = [];
+    this.waiting = 0;                    // settlers landed or in orbit with no home yet
+    this.history = []; this.log = []; this.told = {}; this.rank = 0;
+    this.last = { arrivals: 0, departures: 0, income: 0, spending: 0, lines: {} };
+    this.moved = { in: 0, out: 0 };
+    this.boom = 0; this.trend = 0;       // the off-world economy, from -1 (slump) to 1 (boom)
+    this.makeTerrain(); this.refresh();
+  }
+  rand() {
+    let t = this.rng = (this.rng + 0x6D2B79F5) >>> 0;
+    t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  }
+
+  makeTerrain() {
+    const noise = (cell) => {
+      const g = Math.ceil(N / cell) + 2, v = Array.from({ length: g * g }, () => this.rand());
+      return (x, y) => {
+        const gx = x / cell, gy = y / cell, i = gx | 0, j = gy | 0;
+        const s = t => t * t * (3 - 2 * t), a = s(gx - i), b = s(gy - j);
+        return (v[j * g + i] * (1 - a) + v[j * g + i + 1] * a) * (1 - b) + (v[(j + 1) * g + i] * (1 - a) + v[(j + 1) * g + i + 1] * a) * b;
+      };
+    };
+    const a = noise(17), b = noise(8), c = noise(4), d = noise(11), e = noise(3);
+    const h = new Float32Array(NN), k = new Float32Array(NN);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      h[at(x, y)] = a(x, y) * .6 + b(x, y) * .3 + c(x, y) * .1;
+      k[at(x, y)] = d(x, y) * .6 + e(x, y) * .4;
+    }
+    const cut = (arr, q) => Float32Array.from(arr).sort()[Math.floor(q * NN)];
+    const lake = cut(h, .17), crag = cut(k, .93);
+    for (let i = 0; i < NN; i++) this.terr[i] = h[i] < lake ? LAKE : k[i] > crag ? CRAG : PLAIN;
+    // one methane river across the map
+    let x = 8 + this.rand() * (N - 16), drift = 0;
+    for (let y = 0; y < N; y++) {
+      drift = clamp(drift + (this.rand() - .5) * .7, -1, 1); x = clamp(x + drift, 2, N - 4);
+      for (let w = 0; w < 2; w++) this.terr[at((x | 0) + w, y)] = LAKE;
+    }
+  }
+
+  /* ---- building ---- */
+  hasPort() { return this.structs.some(s => s && STRUCTS[s.type].group === 'port'); }
+  funOpen() { return this.rank > 0 || this.pop >= FUN_FROM; }      // once open, it stays open
+  empty(i) { return !this.road[i] && !this.st[i] && !this.lvl[i]; }
+
+  /* Works out what a tool would do from one tile to another, and the price. Changes nothing. */
+  plan(tool, x0, y0, x1 = x0, y1 = y0) {
+    const p = { tool, tiles: [], cost: 0, ok: true, why: '' };
+    const no = why => { p.ok = false; p.why = why; return p; };
+    const S = STRUCTS[tool];
+    if (!this.hasPort() && (!S || S.group !== 'port')) return no('Build a spaceport first');
+    if (S && S.group === 'fun' && !this.funOpen()) return no(`Opens at ${FUN_FROM} residents`);
+    if (S) {
+      p.x = x0; p.y = y0; p.size = S.size; p.cost = S.cost;
+      for (let y = y0; y < y0 + S.size; y++) for (let x = x0; x < x0 + S.size; x++) {
+        if (!inside(x, y)) { no('Off the edge of the map'); continue; }
+        const i = at(x, y); p.tiles.push(i);
+        if (this.terr[i] === LAKE) no('Cannot build on methane');
+        else if (!this.empty(i)) no('Something is in the way');
+        else if (this.terr[i] === CRAG) p.cost += PRICE.crag;
+      }
+    } else if (tool === 'road' || tool === 'wire' || tool === 'pipe') {
+      const path = [], dx = Math.sign(x1 - x0), dy = Math.sign(y1 - y0);
+      const wide = Math.abs(x1 - x0) >= Math.abs(y1 - y0);
+      let x = x0, y = y0; path.push(at(x, y));
+      const goX = () => { while (x !== x1) { x += dx; path.push(at(x, y)); } };
+      const goY = () => { while (y !== y1) { y += dy; path.push(at(x, y)); } };
+      if (wide) { goX(); goY(); } else { goY(); goX(); }
+      for (const i of path) {
+        if (tool === 'road') {
+          if (this.road[i]) continue;
+          if (this.st[i] || this.lvl[i]) { no('Something is in the way'); continue; }
+          p.cost += this.terr[i] === LAKE ? PRICE.bridge : PRICE.road + (this.terr[i] === CRAG ? PRICE.crag : 0);
+        } else if (tool === 'pipe') {
+          if (this.pipe[i]) continue;
+          p.cost += this.terr[i] === LAKE ? PRICE.pipeLake : PRICE.pipe;
+        } else {
+          if (this.wire[i] || this.zone[i] || this.st[i]) continue;   // these already carry power
+          p.cost += this.terr[i] === LAKE ? PRICE.wireLake : PRICE.wire;
+        }
+        p.tiles.push(i);
+      }
+    } else {
+      const z = { hab: HAB, com: COM, ind: IND }[tool];
+      for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) {
+        const i = at(x, y);
+        if (z) {
+          if (this.terr[i] === LAKE || !this.empty(i) || this.zone[i] === z) continue;
+          p.cost += PRICE.zone + (this.terr[i] === CRAG ? PRICE.crag : 0); p.tiles.push(i);
+        } else if (tool === 'unpipe') {
+          if (this.pipe[i]) { p.cost += PRICE.clear; p.tiles.push(i); }
+        } else if (tool === 'clear') {
+          if (this.road[i] || this.wire[i] || this.st[i] || this.zone[i] || this.terr[i] === CRAG) { p.cost += PRICE.clear; p.tiles.push(i); }
+        }
+      }
+      if (!p.tiles.length) no(z ? 'Nothing to zone here' : tool === 'unpipe' ? 'No pipes here' : 'Nothing to clear here');
+    }
+    if (p.ok && tool === 'clear' && this.lastPortIn(p.tiles)) no('This is your only spaceport');
+    if (p.ok && p.cost > this.funds) no('Not enough credits');
+    return p;
+  }
+  lastPortIn(tiles) {
+    const hit = new Set(tiles.map(i => this.st[i]).filter(Boolean));
+    return !this.structs.some((s, k) => s && STRUCTS[s.type].group === 'port' && !hit.has(k + 1)) && hit.size > 0;
+  }
+
+  build(p) {
+    if (!p.ok) return false;
+    this.funds -= p.cost;
+    if (STRUCTS[p.tool]) {
+      let k = this.structs.indexOf(null); if (k < 0) k = this.structs.length;
+      this.structs[k] = { type: p.tool, x: p.x, y: p.y };
+      for (const i of p.tiles) { this.st[i] = k + 1; this.zone[i] = 0; this.wire[i] = 0; this.terr[i] = PLAIN; }
+    } else for (const i of p.tiles) {
+      if (p.tool === 'clear') { this.wipe(i); continue; }
+      if (p.tool === 'pipe' || p.tool === 'unpipe') { this.pipe[i] = p.tool === 'pipe' ? 1 : 0; continue; }
+      if (this.terr[i] === CRAG) this.terr[i] = PLAIN;
+      if (p.tool === 'road') { this.road[i] = 1; this.zone[i] = 0; }
+      else if (p.tool === 'wire') this.wire[i] = 1;
+      else { this.zone[i] = { hab: HAB, com: COM, ind: IND }[p.tool]; this.wire[i] = 0; }
+    }
+    this.refresh();
+    return true;
+  }
+  wipe(i) {
+    if (this.st[i]) {
+      const k = this.st[i]; this.structs[k - 1] = null;
+      for (let j = 0; j < NN; j++) if (this.st[j] === k) this.st[j] = 0;
+    }
+    if (this.anc[i]) this.split(i);
+    if (this.zone[i] === HAB) this.moved.out += HOLDS[HAB][this.lvl[i]];
+    this.zone[i] = this.lvl[i] = this.road[i] = this.wire[i] = 0;
+    if (this.terr[i] === CRAG) this.terr[i] = PLAIN;
+  }
+  block(anchor) { return [anchor, anchor + 1, anchor + N, anchor + N + 1]; }
+  split(i) {
+    for (const j of this.block(this.anc[i] - 1)) {
+      if (this.zone[j] === HAB) this.moved.out += HOLDS[HAB][this.lvl[j]] - HOLDS[HAB][3];
+      this.lvl[j] = 3; this.anc[j] = 0;
+    }
+  }
+
+  /* ---- maps worked out from what has been built ---- */
+  refresh() { this.count(); this.findRoads(); this.sharePower(); this.shareHeat(); this.crowds(); this.traffic(); this.surroundings(); this.findDemand(); }
+
+  count() {
+    let pop = 0, com = 0, ind = 0, built = 0;
+    for (let i = 0; i < NN; i++) if (this.lvl[i]) {
+      const n = HOLDS[this.zone[i]][this.lvl[i]]; built++;
+      if (this.zone[i] === HAB) pop += n; else if (this.zone[i] === COM) com += n; else ind += n;
+    }
+    this.pop = pop; this.jobsC = com; this.jobsI = ind; this.built = built;
+    this.workers = pop * .6;
+    this.unemployment = this.workers ? clamp(1 - (com + ind) / this.workers, 0, 1) : 0;
+  }
+
+  /* Shortest road routes outward from a set of road tiles. next[i] is the step back toward the start. */
+  routes(starts) {
+    const next = new Int16Array(NN).fill(-1), dist = new Int16Array(NN).fill(-1), q = [];
+    for (const i of starts) if (dist[i] < 0) { dist[i] = 0; q.push(i); }
+    for (let h = 0; h < q.length; h++) {
+      const i = q[h], x = i % N, y = i / N | 0;
+      for (const [a, b] of SIDES) {
+        if (!inside(x + a, y + b)) continue;
+        const j = at(x + a, y + b);
+        if (this.road[j] && dist[j] < 0) { dist[j] = dist[i] + 1; next[j] = i; q.push(j); }
+      }
+    }
+    return { next, dist };
+  }
+  findRoads() {
+    const starts = [];
+    for (let i = 0; i < NN; i++) if (this.road[i]) {
+      const x = i % N, y = i / N | 0;
+      for (const [a, b] of SIDES) if (inside(x + a, y + b)) {
+        const s = this.st[at(x + a, y + b)];
+        if (s && STRUCTS[this.structs[s - 1].type].group === 'port') { starts.push(i); break; }
+      }
+    }
+    this.toPort = this.routes(starts);
+    // the nearest port-connected road within three tiles of each plot
+    this.access = new Int16Array(NN).fill(-1);
+    const near = new Uint8Array(NN).fill(9);
+    for (let i = 0; i < NN; i++) if (this.road[i] && this.toPort.dist[i] >= 0) {
+      const x = i % N, y = i / N | 0;
+      for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) if (inside(x + a, y + b)) {
+        const j = at(x + a, y + b), d = Math.abs(a) + Math.abs(b);
+        if (Math.max(Math.abs(a), Math.abs(b)) <= 3 && d < near[j]) { near[j] = d; this.access[j] = i; }
+      }
+    }
+  }
+
+  uses(i) {
+    if (this.lvl[i]) return DRAWS[this.zone[i]][this.lvl[i]];
+    if (this.st[i]) { const S = STRUCTS[this.structs[this.st[i] - 1].type]; return (S.uses || 0) / (S.size * S.size); }
+    return 0;
+  }
+  /* Each connected grid shares its own plants. When a grid runs short, the plots furthest from the plants go dark. */
+  sharePower() {
+    const on = this.powered = new Uint8Array(NN), seen = new Uint8Array(NN);
+    const carries = i => this.wire[i] || this.zone[i] || this.st[i];
+    this.mwMade = 0; this.mwWanted = 0; this.dark = 0;
+    for (let i = 0; i < NN; i++) this.mwWanted += this.uses(i);
+    const plants = new Map();
+    this.structs.forEach((s, k) => { if (s && STRUCTS[s.type].mw) { plants.set(k + 1, STRUCTS[s.type].mw); this.mwMade += STRUCTS[s.type].mw; } });
+    for (const s of this.structs) {
+      if (!s || !STRUCTS[s.type].mw || seen[at(s.x, s.y)]) continue;
+      const grid = [], found = new Set(); let first = at(s.x, s.y);
+      seen[first] = 1; grid.push(first);
+      for (let h = 0; h < grid.length; h++) {
+        const i = grid[h], x = i % N, y = i / N | 0;
+        if (plants.has(this.st[i])) found.add(this.st[i]);
+        for (const [a, b] of SIDES) if (inside(x + a, y + b)) {
+          const j = at(x + a, y + b);
+          if (!seen[j] && carries(j)) { seen[j] = 1; grid.push(j); }
+        }
+      }
+      let mw = 0; for (const k of found) mw += plants.get(k);
+      for (const i of grid) { const u = this.uses(i); if (u <= mw) { mw -= u; on[i] = 1; } }
+    }
+    // a building runs only if all of it has power
+    for (let i = 0; i < NN; i++) if (this.anc[i] === i + 1) { const b = this.block(i); if (b.some(j => !on[j])) b.forEach(j => on[j] = 0); }
+    this.structs.forEach((s) => {
+      if (!s) return; const S = STRUCTS[s.type]; let ok = true;
+      for (let y = 0; y < S.size; y++) for (let x = 0; x < S.size; x++) ok = ok && on[at(s.x + x, s.y + y)];
+      s.on = S.mw || !S.uses ? true : ok;
+    });
+    for (let i = 0; i < NN; i++) if (this.lvl[i] && !on[i]) this.dark++;
+  }
+
+  /* Heat plants warm the pipes joined to them, and a warm pipe heats every plot within three tiles, like the monorail's
+     reach. When heat runs short, the plots furthest along the pipes stay cold. Cold buildings work but never become towers. */
+  shareHeat() {
+    const on = this.heated = new Uint8Array(NN), dist = this.warm = new Int16Array(NN).fill(-1), q = [];
+    this.heatMade = this.heatUsed = this.cold = 0;
+    this.structs.forEach(s => { if (!s || !STRUCTS[s.type].heat || !s.on) return; this.heatMade += STRUCTS[s.type].heat; for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) { const i = at(s.x + a, s.y + b); dist[i] = 0; q.push(i); } });
+    const want = i => this.anc[i] ? this.lvl[i] * 4 : Math.max(1, this.lvl[i]), served = new Uint8Array(NN); let left = this.heatMade;
+    for (let h = 0; h < q.length; h++) {
+      const i = q[h], x = i % N, y = i / N | 0;
+      if (this.pipe[i]) for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) if (inside(x + a, y + b)) {
+        let j = at(x + a, y + b); if (!this.zone[j]) continue; if (this.anc[j]) j = this.anc[j] - 1; if (served[j]) continue; served[j] = 1;
+        const n = this.lvl[j] ? want(j) : 0; this.heatUsed += n; if (n > left) continue; left -= n; if (this.anc[j]) for (const k of this.block(j)) on[k] = 1; else on[j] = 1;
+      }
+      for (const [a, b] of SIDES) if (inside(x + a, y + b)) { const j = at(x + a, y + b); if (dist[j] < 0 && this.pipe[j]) { dist[j] = dist[i] + 1; q.push(j); } }
+    }
+    for (let i = 0; i < NN; i++) if (this.lvl[i] > 3 && !on[i]) this.cold++;
+  }
+
+  /* Venues need power and a monorail within three tiles. More of the same kind draws smaller crowds, so variety pays. */
+  crowds() {
+    const seen = {}; this.funFor = 0; this.visitors = 0;
+    for (const s of this.structs) if (s && STRUCTS[s.type].fun) {
+      const S = STRUCTS[s.type]; s.road = -1; s.crowd = 0;
+      for (let y = 0; y < S.size && s.road < 0; y++) for (let x = 0; x < S.size && s.road < 0; x++) s.road = this.access[at(s.x + x, s.y + y)];
+      if (!s.on || s.road < 0) continue;
+      const n = seen[s.type] = (seen[s.type] || 0) + 1; s.crowd = S.fun / (1 + (n - 1) * .35); this.funFor += s.crowd;
+    }
+    const fill = this.funFor ? Math.min(1, this.pop / this.funFor) : 0;
+    for (const s of this.structs) if (s && s.crowd) { s.crowd *= fill; this.visitors += s.crowd; }
+    this.joy = this.pop ? Math.min(1, this.funFor / this.pop) : 0;      // the share of residents with something to do
+  }
+
+  traffic() {
+    const load = new Float32Array(NN), starts = [];
+    for (let i = 0; i < NN; i++) if (this.lvl[i] && this.zone[i] !== HAB && this.access[i] >= 0) starts.push(this.access[i]);
+    const work = this.routes(starts);
+    this.commute = new Float32Array(NN);
+    const walk = (i, r, n) => { let g = 0; while (i >= 0 && g++ < NN) { load[i] += n; i = r.next[i]; } };
+    for (let i = 0; i < NN; i++) if (this.lvl[i]) {
+      const a = this.access[i]; if (a < 0) continue;
+      const n = HOLDS[this.zone[i]][this.lvl[i]];
+      if (this.zone[i] === HAB) {
+        this.commute[i] = work.dist[a] < 0 ? 40 : work.dist[a];
+        if (work.dist[a] >= 0) walk(a, work, n * .6);
+        walk(a, this.toPort, n * .08);
+      } else walk(a, this.toPort, n * (this.zone[i] === IND ? .2 : .1));
+    }
+    for (const s of this.structs) if (s && s.crowd) walk(s.road, this.toPort, s.crowd * .04);
+    const wear = .6 + .4 * this.fund.road / 100;
+    this.jam = new Float32Array(NN); let sum = 0, cnt = 0;
+    for (let i = 0; i < NN; i++) if (this.road[i]) { this.jam[i] = clamp(load[i] / (9 * wear), 0, 100); if (load[i]) { sum += this.jam[i]; cnt++; } }
+    this.jamMean = cnt ? sum / cnt : 0;
+  }
+
+  cover(type) {
+    const out = new Float32Array(NN), S = STRUCTS[type], f = this.fund[type] / 100;
+    for (const s of this.structs) if (s && s.type === type && s.on)
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const d = Math.hypot(x - s.x - .5, y - s.y - .5);
+        if (d < S.reach) out[at(x, y)] = Math.min(1, out[at(x, y)] + f * Math.min(1, 1.6 * (1 - d / S.reach)));
+      }
+    return out;
+  }
+  /* does the building on this tile have a rooftop greenhouse? */
+  garden(i) { const z = this.zone[i], l = this.lvl[i]; return l > 0 && !BARE[z][l].includes(pick(this.anc[i] ? this.anc[i] - 1 : i) % DESIGNS[z][l]); }
+  surroundings() {
+    const dirt = new Float32Array(NN), lake = new Float32Array(NN), green = new Float32Array(NN), wide = new Float32Array(NN), cheer = new Float32Array(NN), crowd = new Float32Array(NN), trade = new Float32Array(NN);
+    for (let i = 0; i < NN; i++) {
+      if (this.terr[i] === LAKE) lake[i] = 1;
+      if (this.zone[i] === IND) dirt[i] = [0, 9, 14, 20, 27, 34][this.lvl[i]];
+      if (this.jam[i]) dirt[i] += this.jam[i] * .12;
+      if (this.st[i]) { const s = this.structs[this.st[i] - 1]; dirt[i] += STRUCTS[s.type].dirt || 0; const S = STRUCTS[s.type]; if (S.green && s.on) { green[i] = S.green; if (S.size > 1) wide[i] = S.green; if (S.group === 'park' && S.size > 1) dirt[i] -= GREENHOUSE; } if (s.crowd) cheer[i] = 1; }
+      if (this.lvl[i] && this.powered[i] && this.garden(i)) dirt[i] -= GREENHOUSE;
+      if (this.zone[i] === HAB) crowd[i] = HOLDS[HAB][this.lvl[i]];
+      if (this.zone[i] === COM) trade[i] = this.lvl[i];
+    }
+    this.guard = this.cover('security'); this.rescue = this.cover('rescue');
+    const D = blur(dirt, 2, 2), L = blur(lake, 2, 1), G = blur(green, 2, 2), W = blur(wide, 4, 2), F = blur(cheer, 3, 2), C = blur(crowd, 3, 2), T = blur(trade, 4, 2), J = blur(this.jam, 1, 1);
+    const old = this.value;
+    this.dirt = new Float32Array(NN); this.crime = new Float32Array(NN); this.value = new Float32Array(NN);
+    for (let i = 0; i < NN; i++) {
+      this.dirt[i] = clamp(D[i] * 2.6, 0, 100);
+      const v0 = old ? old[i] : 35;
+      this.crime[i] = clamp(C[i] * .9 + (C[i] > 2 ? (45 - v0) * .3 + this.unemployment * 35 : 0) - this.guard[i] * 55, 0, 100);
+      this.value[i] = clamp(27 + Math.min(16, L[i] * 40) + Math.min(28, G[i] * 330 + W[i] * 300) + Math.min(9, F[i] * 110) + Math.min(24, T[i] * 22) + Math.min(14, C[i] * .5)
+        + this.guard[i] * 5 - this.dirt[i] * .5 - this.crime[i] * .3 - J[i] * .15, 0, 100);
+    }
+    let v = 0, d = 0, c = 0, n = 0;
+    for (let i = 0; i < NN; i++) if (this.lvl[i] && this.zone[i] === HAB) { v += this.value[i]; d += this.dirt[i]; c += this.crime[i]; n++; }
+    this.mean = n ? { value: v / n, dirt: d / n, crime: c / n } : { value: 0, dirt: 0, crime: 0 };
+  }
+
+  findDemand() {
+    let settlers = 0, freight = 0, tour = 0;
+    for (const s of this.structs) if (s && STRUCTS[s.type].group === 'port') {
+      const f = s.on ? 1 : .25, S = STRUCTS[s.type];
+      settlers += S.settlers * f; freight += S.freight * f; if (s.type === 'passenger') tour += 120 * f;
+    }
+    this.portSettlers = settlers;
+    const tax = z => this.tax[z] > 7 ? -(this.tax[z] - 7) * .09 : (7 - this.tax[z]) * .04;
+    const P = this.pop, jobs = this.jobsC + this.jobsI;
+    const pull = (want, have, z) => settlers ? clamp(clamp((want - have) / Math.max(120, want * .15), -1, 1) + tax(z) + this.boom * .28, -1, 1) : 0;
+    const exports = clamp(freight / (this.jobsI + 100), 0, 1);
+    this.demand = [0, pull(jobs / .6 * (1.06 + .05 * this.joy) + 120, P, HAB), pull(P * .24 + tour + this.visitors * .02, this.jobsC, COM), pull(P * .33 * (1 + .25 * exports) + 60, this.jobsI, IND)];
+    let bad = this.mean.dirt * .35 + this.mean.crime * .4 + Math.max(0, this.jamMean - 25) * .3 + this.unemployment * 60 + Math.max(0, this.tax[HAB] - 7) * 5;
+    if (this.built) bad += 60 * this.dark / this.built + 14 * this.cold / this.built;      // towers without heat are unpleasant to live in
+    this.approval = clamp(Math.round(92 - bad + Math.min(8, this.mean.value * .1) + 7 * this.joy), 0, 100);
+  }
+
+  /* ---- time ---- */
+  step() {
+    if (!this.hasPort()) return;
+    this.tick++;
+    this.grow();
+    if (this.tick % TICKS_PER_MONTH === 0) this.month();
+    else { this.count(); this.sharePower(); this.shareHeat(); this.crowds(); this.findDemand(); }
+  }
+
+  grow() {
+    for (let i = 0; i < NN; i++) {
+      const z = this.zone[i];
+      if (!z || this.rand() > .13) continue;
+      if (this.anc[i] && this.anc[i] !== i + 1) continue;     // the corner tile speaks for a 2x2 building
+      const L = this.lvl[i];
+      if (this.access[i] < 0 || !this.powered[i]) { if (L && this.rand() < .35) this.shrink(i); continue; }
+      const v = this.value[i], d = this.demand[z];
+      let s = d * .6 - this.crime[i] / 260;
+      if (z === HAB) s += (v - 32) / 110 - this.dirt[i] / 110 - Math.max(0, this.commute[i] - 14) / 60;
+      else if (z === COM) s += (v - 34) / 110 - this.dirt[i] / 220;
+      else s += .06;
+      if (s > .06 + this.rand() * .35 && L < 5 && v >= VALUE_NEEDED[z][L + 1] && (L < 3 || this.heated[i])) this.raise(i);
+      else if (L && (s < -.2 - this.rand() * .35 || v < VALUE_NEEDED[z][L] - 12)) this.shrink(i);
+    }
+  }
+  raise(i) {
+    const z = this.zone[i], L = this.lvl[i], H = HOLDS[z];
+    const settle = n => { if (z !== HAB) return true; if (this.waiting < n) return false; this.waiting -= n; this.moved.in += n; return true; };
+    if (L < 3) { if (settle(H[L + 1] - H[L])) this.lvl[i]++; return; }
+    if (L === 4) { if (settle(4 * (H[5] - H[4]))) for (const j of this.block(i)) this.lvl[j] = 5; return; }
+    const x = i % N, y = i / N | 0;
+    for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
+      const X = x + a, Y = y + b; if (!inside(X, Y) || !inside(X + 1, Y + 1)) continue;
+      const B = this.block(at(X, Y));
+      if (B.some(j => this.zone[j] !== z || this.anc[j] || this.lvl[j] < 2 || !this.heated[j])) continue;
+      if (settle(B.reduce((n, j) => n + H[4] - H[this.lvl[j]], 0))) for (const j of B) { this.lvl[j] = 4; this.anc[j] = at(X, Y) + 1; }
+      return;
+    }
+  }
+  shrink(i) {
+    const z = this.zone[i], H = HOLDS[z], L = this.lvl[i];
+    if (this.anc[i] && L === 4) { this.split(i); return; }
+    const all = this.anc[i] ? this.block(this.anc[i] - 1) : [i];
+    for (const j of all) this.lvl[j]--;
+    if (z === HAB) this.moved.out += all.length * (H[L] - H[L - 1]);
+  }
+
+  budget() {        // one month at today's size
+    const inc = [0, 0, 0, 0];
+    for (let i = 0; i < NN; i++) if (this.lvl[i]) {
+      const z = this.zone[i];
+      inc[z] += HOLDS[z][this.lvl[i]] * (.5 + this.value[i] / 100) * this.tax[z] / 100 * 4.4;
+    }
+    const L = { hab: inc[HAB], com: inc[COM], ind: inc[IND], road: 0, port: 0, power: 0, heat: 0, security: 0, rescue: 0, dome: 0, venues: 0, tickets: Math.round(this.visitors * TICKET), admin: 0, loan: 0 };
+    let r = 0; for (let i = 0; i < NN; i++) if (this.road[i]) r += this.terr[i] === LAKE ? 1.6 : .4;
+    L.road = r * this.fund.road / 100;
+    for (const s of this.structs) if (s) {
+      const S = STRUCTS[s.type];
+      if (S.group === 'port') L.port += S.upkeep; else if (S.group === 'power') L.power += S.upkeep; else if (S.group === 'heat') L.heat += S.upkeep;
+      else if (S.group === 'park') L.dome += S.upkeep; else if (S.fun) L.venues += S.upkeep; else L[s.type] += S.upkeep * this.fund[s.type] / 100;
+    }
+    L.admin = this.pop * .07 * (1 + this.pop / 20000);      // water and air for everyone
+    L.loan = this.loans.length * LOAN.monthly;
+    for (const k in L) L[k] = Math.round(L[k]);
+    L.income = L.hab + L.com + L.ind + L.tickets;
+    L.spending = L.road + L.port + L.power + L.heat + L.security + L.rescue + L.dome + L.venues + L.admin + L.loan;
+    return L;
+  }
+  borrow() {
+    if (this.loans.length >= LOAN.max) return false;
+    this.loans.push(LOAN.months); this.funds += LOAN.amount; return true;
+  }
+
+  month() {
+    this.refresh();
+    const L = this.budget();
+    this.funds += L.income - L.spending;
+    this.loans = this.loans.map(n => n - 1).filter(n => n > 0);
+    // new settlers land, some give up waiting, and some children are born here
+    const pull = clamp(.45 + this.demand[HAB] * .55, 0, 1) * (.3 + this.approval / 143);
+    const landed = this.portSettlers * pull + this.pop * .002;
+    this.waiting = Math.min(this.waiting * .9 + landed, this.portSettlers * 5 + this.pop * .02);
+    this.last = { arrivals: Math.round(this.moved.in), departures: Math.round(this.moved.out), income: L.income, spending: L.spending, lines: L };
+    this.moved = { in: 0, out: 0 };
+    if (this.fund.road < 75) for (let i = 0; i < NN; i++) if (this.road[i] && this.rand() < (75 - this.fund.road) / 75 * .004) { this.road[i] = 0; this.tell('worn', 'Neglected monorail track is breaking apart. Raise monorail funding.', 6, i); }
+    this.breach();
+    const was = this.boom, young = this.pop < 800;
+    this.trend = clamp(this.trend * .93 + (this.rand() - .5) * .1, -.09, .09);
+    this.boom = young ? 0 : clamp(this.boom * .985 + this.trend, -1, 1);
+    if (was > -.45 && this.boom <= -.45) this.tell('slump', 'A slump on other worlds: fewer ships are coming, and some residents may leave.', 18);
+    if (was < .45 && this.boom >= .45) this.tell('boom', 'Trade between worlds is booming. Good times to expand.', 18);
+    this.history.push([this.pop, Math.round(this.funds), this.approval]); if (this.history.length > 600) this.history.shift();
+    this.findRoads(); this.count(); this.sharePower(); this.shareHeat(); this.crowds();
+    const open = this.rank > 0;
+    let r = 0; RANKS.forEach(([n], k) => { if (this.pop >= n) r = k; });
+    if (r > this.rank) { this.rank = r; this.say(`${this.name} is now a ${RANKS[r][1].toLowerCase()} of ${this.pop.toLocaleString('en-US')} people.`, 'good'); }
+    if (!open && this.rank > 0) this.say('Residents want something to do. Arcades, stadiums, a zoo and more are now under Entertainment.', 'good');
+    const c = this.advice()[0]; if (c) this.tell(c.id, c.text, 10, c.i);
+  }
+  breach() {
+    if (this.pop < 600 || this.rand() > this.built * .00012) return;
+    const homes = []; for (let i = 0; i < NN; i++) if (this.lvl[i]) homes.push(i);
+    const i = homes[this.rand() * homes.length | 0];
+    if (this.rand() < this.rescue[i] * .92) { this.tell('saved', 'A rescue crew sealed a hull breach in time.', 14, i); return; }
+    if (this.anc[i]) this.split(i);
+    if (this.zone[i] === HAB) this.moved.out += HOLDS[HAB][this.lvl[i]];
+    this.lvl[i] = 0;
+    this.say('Hull breach! A building was lost. Rescue stations prevent this.', 'bad', i);
+  }
+
+  /* What is holding the city back, worst first. Drives the news line and the city report. */
+  advice() {
+    const out = [], add = (id, w, text, i) => out.push({ id, w, text, i });
+    const first = f => { for (let i = 0; i < NN; i++) if (f(i)) return i; };
+    let zoned = 0, noRoad = 0, noPower = 0;
+    for (let i = 0; i < NN; i++) if (this.zone[i]) { zoned++; if (this.access[i] < 0) noRoad++; else if (!this.powered[i]) noPower++; }
+    const plants = this.mwMade > 0;
+    if (!this.hasPort()) return [{ id: 'port', w: 100, text: 'Choose a site for your first spaceport.' }];
+    if (!zoned) add('zone', 90, 'Zone habitat, commerce and industry near the spaceport, and join them to it by monorail.');
+    if (!plants) add('plant', 89, 'The city needs a power plant. Join it to your zones with power lines.');
+    if (noRoad > zoned * .15) add('road', 80, 'Some zones have no monorail to the spaceport. Settlers cannot reach them.', first(i => this.zone[i] && this.access[i] < 0));
+    if (this.mwWanted > this.mwMade && plants) add('mw', 78, 'Power is running short and districts are going dark. Build another plant.');
+    else if (plants && noPower > zoned * .1) add('wire', 76, 'Some zones are cut off from the power grid. Run power lines to them.', first(i => this.zone[i] && this.access[i] >= 0 && !this.powered[i]));
+    let tall = 0; for (let i = 0; i < NN; i++) if (this.lvl[i] === 3 && !this.heated[i]) tall++;
+    if (!this.heatMade && this.structs.some(s => s && s.type === 'heat')) add('heatoff', 66, 'The heat plant has no power, so the pipes are cold.');
+    else if (!this.heatMade && this.pop > 400 && tall + this.cold > 3) add('heat', 47, 'It is too cold here for towers. Build a heat plant and run heat pipes under your zones.');
+    else if (this.heatUsed > this.heatMade && this.heatMade) add('heatlow', 54, 'Heat is running short, so some buildings are cold. Build another heat plant on the same pipes.');
+    else if (this.heatMade && tall + this.cold > this.built * .15) add('heatpipe', 45, 'Some buildings are too cold to become towers. Run heat pipes closer to them.', first(i => this.lvl[i] >= 3 && !this.heated[i]));
+    if (this.funds < 0) add('debt', 85, 'The city is in debt. Raise taxes, cut funding, or take a loan.');
+    else if (this.last.spending > this.last.income && this.pop > 200) add('loss', this.funds > 5000 ? 42 : 60, 'The city spends more than it earns each month.');
+    if (this.pop > 100) {
+      const [, h, c, d] = this.demand;
+      if (this.tax[HAB] > 10) add('tax', 50 + this.tax[HAB], 'Settlers say the habitat tax is too high.');
+      if (this.unemployment > .12) add('jobs', 55, c > d ? 'People need work. Zone more commerce.' : 'People need work. Zone more industry.');
+      if (h > .3 && this.waiting < 12 && this.demand[HAB] > .2) add('ships', 48, 'More people want to come than the spaceport can land. A bigger or second port would help.');
+      const bare = z => { let n = 0; for (let i = 0; i < NN; i++) if (this.zone[i] === z && !this.lvl[i]) n++; return n; };
+      if (h > .4 && this.waiting >= 12 && bare(HAB) < 6) add('wantH', 46, 'Settlers are waiting for homes. Zone more habitat.');
+      if (c > .4 && bare(COM) < 4) add('wantC', 44, 'Residents want more shops and offices. Zone more commerce.');
+      if (d > .4 && bare(IND) < 4) add('wantI', 43, 'Industry wants room to grow. Zone more industry.');
+      if (this.mean.dirt > 28) add('dirt', 30 + this.mean.dirt * .5, 'Homes are choking on pollution. Keep industry away from habitat.');
+      if (this.mean.crime > 30) add('crime', 30 + this.mean.crime * .5, 'Crime is rising. Build a security post.');
+      if (this.jamMean > 45) add('jam', 20 + this.jamMean * .5, 'The monorail is packed. Build a second line.');
+      if (this.mean.value < 30 && this.pop > 800) add('value', 35, 'Land value is low, so buildings stay small. Parks and lakeside land raise it.');
+      const shut = this.structs.find(s => s && STRUCTS[s.type].fun && (!s.on || s.road < 0));
+      if (shut) add('shut', 41, `The ${STRUCTS[shut.type].name.toLowerCase()} is closed. It needs ${shut.on ? 'a monorail to the spaceport within 3 tiles' : 'power'}.`, at(shut.x, shut.y));
+      if (this.pop > 1200 && this.joy < .35) add('fun', 34, 'Residents are bored. Build them more places to go under Entertainment.');
+    }
+    return out.sort((a, b) => b.w - a.w);
+  }
+  say(text, tone = '', i) { this.log.push({ t: this.tick, text, tone, i }); if (this.log.length > 40) this.log.shift(); }
+  tell(id, text, months, i) {
+    const m = this.tick / TICKS_PER_MONTH; if (this.told[id] !== undefined && m - this.told[id] < months) return;
+    this.told[id] = m; this.say(text, '', i);
+  }
+  date() { const m = Math.floor(this.tick / TICKS_PER_MONTH); return `${MONTHS[m % 12]} ${4092 + Math.floor(m / 12)}`; }
+
+  /* ---- saving ---- */
+  save() {
+    const o = { v: SAVE_VERSION };
+    for (const k of ['seed', 'rng', 'name', 'funds', 'tick', 'tax', 'fund', 'loans', 'waiting', 'history', 'log', 'told', 'rank', 'last', 'moved', 'boom', 'trend']) o[k] = this[k];
+    o.structs = this.structs.map(s => s && { type: s.type, x: s.x, y: s.y });
+    for (const k of ['terr', 'zone', 'lvl', 'road', 'wire', 'anc', 'st']) o[k] = pack(this[k]);
+    o.pipe = pack(this.pipe); o.value = pack(this.value);   // crime depends on last month's land value
+    return JSON.parse(JSON.stringify(o));
+  }
+  /* A city saved on the first, 64 wide map goes in the middle of a new one. Its lakes run on into the new land, and so does its river. */
+  static enlarge(o) {
+    const c = new City(o.seed, o.name), M = OLD, shift = i => at(i % M + EDGE, (i / M | 0) + EDGE), n = { ...o, v: 2 };
+    const old = k => unpack(o[k], new Float64Array(M * M)), terr = old('terr'), near = (x, y) => terr[clamp(y - EDGE, 0, M - 1) * M + clamp(x - EDGE, 0, M - 1)];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const i = at(x, y), d = Math.max(EDGE - x, x - EDGE - M + 1, EDGE - y, y - EDGE - M + 1);
+      if (d <= 0) c.terr[i] = near(x, y);
+      else { const e = near(x, y) === LAKE, here = c.terr[i] === LAKE; if (e && d < 3 + (c.seed + x * 7 + y * 5) % 3) c.terr[i] = LAKE; else if (here && !e && d < 3) c.terr[i] = PLAIN; }
+    }
+    for (const [row, step] of [[0, -1], [M - 1, 1]]) {      // the narrowest inlet on the edge is taken for the river
+      let from = -1, best = 1e9; for (let x = 0; x < M; x++) if (terr[row * M + x] === LAKE) { let w = 0; while (x + w < M && terr[row * M + x + w] === LAKE) w++; if (w > 1 && w < best) { best = w; from = x + (w >> 1) - 1; } x += w; }
+      if (from < 0) continue; let x = from + EDGE, drift = 0;
+      for (let y = row + EDGE + step; y >= 0 && y < N; y += step) { drift = clamp(drift + (c.rand() - .5) * .7, -1, 1); x = clamp(x + drift, 2, N - 4); for (let w = 0; w < 2; w++) c.terr[at((x | 0) + w, y)] = LAKE; }
+    }
+    n.terr = pack(c.terr);
+    for (const k of ['zone', 'lvl', 'road', 'wire', 'anc', 'st', 'pipe', 'value']) { if (!o[k]) continue; const a = old(k), b = new Float64Array(NN).fill(k === 'value' ? 27 : 0); for (let i = 0; i < M * M; i++) b[shift(i)] = k === 'anc' && a[i] ? shift(a[i] - 1) + 1 : a[i]; n[k] = pack(b); }
+    n.structs = o.structs.map(s => s && { ...s, x: s.x + EDGE, y: s.y + EDGE });
+    n.log = o.log.map(e => e.i === undefined || e.i === null ? e : { ...e, i: shift(e.i) });
+    return n;
+  }
+  static load(o) {
+    if (o && o.v === 1) o = City.enlarge(o);
+    if (!o || o.v !== SAVE_VERSION) throw new Error('Unknown save');
+    const c = new City(o.seed, o.name);
+    for (const k of ['terr', 'zone', 'lvl', 'road', 'wire', 'anc', 'st']) unpack(o[k], c[k]);
+    for (const k of ['rng', 'funds', 'tick', 'tax', 'fund', 'loans', 'waiting', 'history', 'log', 'told', 'rank', 'last', 'moved', 'boom', 'trend', 'structs']) c[k] = JSON.parse(JSON.stringify(o[k]));
+    unpack(o.value, c.value); if (o.pipe) unpack(o.pipe, c.pipe);      // saves from before heating have no pipes
+    c.refresh(); return c;
+  }
+}
+
+root.Sim = { City, N, NN, STRUCTS, PRICE, LOAN, RANKS, HOLDS, HAB, COM, IND, PLAIN, LAKE, CRAG, at, inside, SIDES, pick, mix, EDGE, FUN_FROM, TICKET, DESIGNS, TICKS_PER_MONTH };
+if (typeof module !== 'undefined') module.exports = root.Sim;
+})(typeof window !== 'undefined' ? window : globalThis);

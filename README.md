@@ -1,0 +1,26 @@
+# Spacecity 4092
+
+Open `index.html` in a browser. There is no build step and nothing to install.
+
+- `js/sim.js`: the city simulation, with prices and balance numbers at the top. No drawing code, so it can also run on a server.
+- `js/art.js`: the drawing kit, the ground and the sky.
+- `js/buildings.js`: every building, spaceport, road, ship and rock, painted by code, by day and by night.
+- `js/places.js`: parks and entertainment.
+- `js/families.js`: more building families, one kind of architecture each, at every size.
+- `js/ships.js`: the fleet of 20 ships.
+- `js/view.js`: the angled map, weather, light, shadows, ships, map layers and minimap.
+- `js/ui.js`: tools, panels, saving and the game clock.
+- `test/`: `node --test test/sim.test.js` runs the rules tests; `node test/bot.js` prints 20-year balance runs.
+
+Saving in this version is one city, in the player's own browser. `City.save()` and `City.load()` already produce
+and read the data that accounts and server saves will use.
+
+## Working on it and going live
+
+- `main` is the current work. `live` is what the server runs. The server follows `live` and updates itself within about a minute.
+- To go live: commit to `main`, then `NODE=/path/to/node24 bash deploy/go-live.sh`. It runs the tests, moves `live`, and waits until the site shows the new version.
+- To take a version back: `git revert` it on `main` and go live again. Never take back a change to the save format (`SAVE_VERSION` in `js/sim.js`) that way: older code cannot open newer saves.
+- `deploy/` holds the server setup. `deploy/SETUP.md` is the guide. Changes to the `.service` and `.timer` files, or to `deploy/auto-update/`, do not apply themselves: the owner has to run a command on the server.
+- The database only moves forward (`TABLES` in `server/store.js`), so a new step must not break the version before it.
+- `server/node_modules` is committed on purpose, so the server never installs packages.
+- Never commit `/etc/spacecity.env`, keys or databases.

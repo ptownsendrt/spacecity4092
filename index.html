@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spacecity 4092</title>
+<meta name="claude:search" content="A city-building simulation game in the style of the classic SimCity games, set on a cold moon with orange haze and methane lakes. The player places a spaceport, zones habitat, commerce and industry, lays a covered monorail , power lines and underground heat pipes, sets taxes and watches the city grow or decline. Shown at an angle with detailed drawn buildings, ships, weather, day and night, and a minimap.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1 id="city">Spacecity 4092</h1>
+  <dl>
+    <div><dt>Date</dt><dd id="date"></dd></div>
+    <div><dt>Credits</dt><dd id="funds"></dd></div>
+    <div><dt>People</dt><dd id="pop"></dd></div>
+    <div class="wide"><dt>Approval</dt><dd id="appr"></dd></div>
+    <div class="wide"><dt>Power</dt><dd id="mw"></dd></div>
+    <div class="wide"><dt>Heat</dt><dd id="heat"></dd></div>
+  </dl>
+  <div id="speed" role="group" aria-label="Game speed"></div>
+</header>
+<main>
+  <nav id="tools" aria-label="Building tools"></nav>
+  <section id="stage">
+    <canvas id="map" tabindex="0" aria-label="City map. Arrow keys move the view, plus and minus zoom."></canvas>
+    <div id="tip" hidden></div>
+    <div id="zoom" role="group" aria-label="Zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">&minus;</button><button id="side" aria-expanded="false" aria-controls="panel">Map</button></div>
+    <div id="card" role="dialog" aria-labelledby="cardh" hidden></div>
+  </section>
+  <aside id="panel">
+    <canvas id="mini" width="432" height="216" aria-label="Small map. Click to move the view."></canvas>
+    <label for="layer">Show on map</label>
+    <select id="layer"></select>
+    <div id="ramp" hidden><span id="lo"></span><i></i><span id="hi"></span></div>
+    <label for="light">Light</label>
+    <select id="light"><option value="cycle">Day and night</option><option value="day">Always day</option><option value="night">Always night</option></select>
+    <h2>Demand</h2>
+    <div id="demand"></div>
+    <h2>Settlers this month</h2>
+    <p id="flow"></p>
+    <div id="acts"><button data-open="budget">Budget</button><button data-open="report">City report</button><button data-open="help">How to play</button><button data-open="start">New city</button></div>
+  </aside>
+</main>
+<footer><button id="news" aria-live="polite"></button></footer>
+<script src="js/sim.js"></script>
+<script src="js/art.js"></script>
+<script src="js/colors.js"></script>
+<script src="js/buildings.js"></script>
+<script src="js/families.js"></script>
+<script src="js/landmarks.js"></script>
+<script src="js/places.js"></script>
+<script src="js/ships.js"></script>
+<script src="js/rail.js"></script>
+<script src="js/view.js"></script>
+<script src="js/cloud.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>

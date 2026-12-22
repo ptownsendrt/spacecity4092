@@ -1,0 +1,35 @@
+[Unit]
+Description=Spacecity 4092 game server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=spacecity
+Group=spacecity
+EnvironmentFile=/etc/spacecity.env
+ExecStart=/opt/spacecity/node/bin/node --max-old-space-size=160 /opt/spacecity/app/server/server.js
+Restart=on-failure
+RestartSec=3
+StateDirectory=spacecity
+StateDirectoryMode=0700
+UMask=0077
+# limits, so the game can never crowd out the other services on this machine
+MemoryMax=300M
+CPUQuota=60%
+TasksMax=64
+Nice=5
+# the game can write only to /var/lib/spacecity
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up Spacecity 4092 saves every night
+
+[Timer]
+OnCalendar=*-*-* 03:40
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

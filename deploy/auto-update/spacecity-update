@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Puts the newest commit of the repository's "live" branch on this server. spacecity-update.timer runs it every minute.
+# It only replaces the game's own files. It never runs anything from the repository as root, and it never changes
+# settings, services or Node.js. If the new version does not start, the previous one comes back.
+set -euo pipefail
+STATE=/var/lib/spacecity-update; BASE=/opt/spacecity; APP=$BASE/app; DATA=/var/lib/spacecity; NODE=$BASE/node/bin/node
+REPO=$(cat "$STATE/repo")
+export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -i $STATE/key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$STATE/known_hosts"
+
+exec 9>/run/lock/spacecity-install.lock; flock -n 9 || exit 0
+
+NEW=$(git ls-remote "$REPO" refs/heads/live | cut -f1)
+[ -n "$NEW" ] || { echo "The repository has no live branch yet."; exit 0; }
+[ "$NEW" != "$(cat "$APP/version.txt" 2>/dev/null || true)" ] || exit 0
+[ "$NEW" != "$(cat "$STATE/refused" 2>/dev/null || true)" ] || exit 0                       # already tried; wait for a newer one
+[ "$(systemctl is-active spacecity || true)" != inactive ] || { echo "The game was stopped by hand, so the update waits."; exit 0; }
+echo "Updating to ${NEW:0:12}"
+refuse() { echo "$NEW" > "$STATE/refused"; echo "Update ${NEW:0:12} refused: $1" >&2; exit 1; }
+
+# fetch and unpack beside the running game
+[ -d "$STATE/repo.git" ] || git init -q --bare "$STATE/repo.git"
+git -C "$STATE/repo.git" fetch -q --depth=1 --no-tags "$REPO" "$NEW"
+rm -rf "$BASE/app.new"; install -d -m 755 "$BASE/app.new"
+git -C "$STATE/repo.git" archive "$NEW" index.html style.css js server deploy | tar -x --no-same-owner -C "$BASE/app.new" || refuse "files are missing"
+echo "$NEW" > "$BASE/app.new/version.txt"
+chmod -R u=rwX,go=rX "$BASE/app.new"
+
+# look it over before touching the running game
+[ -z "$(find "$BASE/app.new" ! -type f ! -type d -print -quit)" ] || refuse "it contains a link"
+for f in index.html js/sim.js server/server.js server/node_modules/nodemailer/package.json; do [ -f "$BASE/app.new/$f" ] || refuse "$f is missing"; done
+while IFS= read -r f; do "$NODE" --check "$f" || refuse "$(basename "$f") has a syntax error"; done < <(find "$BASE/app.new/js" "$BASE/app.new/server" -name node_modules -prune -o -name '*.js' -print)
+
+# copy the saves; these copies are apart from the nightly ones, so many updates in a day cannot push those out
+if [ -f "$DATA/spacecity.db" ]; then (cd / && runuser -u spacecity -- "$NODE" "$APP/server/backup.js" "$DATA/spacecity.db" "$DATA/backups-before-updates"); fi
+
+healthy() {   # $1: the version that must answer, or nothing for any
+  local port; port=$(sed -n 's/^PORT=//p' /etc/spacecity.env | tail -1)
+  for _ in $(seq 20); do sleep 1; if curl -fsS -m 3 "http://127.0.0.1:${port:-4092}/healthz" 2>/dev/null | grep -q "${1:-ok}"; then return 0; fi; done; return 1
+}
+if command -v restorecon >/dev/null; then restorecon -R "$BASE/app.new"; fi
+rm -rf "$BASE/app.old"; mv "$APP" "$BASE/app.old"; mv "$BASE/app.new" "$APP"
+systemctl reset-failed spacecity 2>/dev/null || true; systemctl restart spacecity || true
+if healthy "$NEW"; then rm -f "$STATE/refused"; echo "Live: ${NEW:0:12}"; exit 0; fi
+
+rm -rf "$BASE/app.bad"; mv "$APP" "$BASE/app.bad"; mv "$BASE/app.old" "$APP"
+systemctl reset-failed spacecity 2>/dev/null || true; systemctl restart spacecity || true
+healthy || echo "The previous version did not start either. Look at: journalctl -u spacecity -n 50" >&2
+refuse "it did not start, so the previous version is back. Its files are in $BASE/app.bad"

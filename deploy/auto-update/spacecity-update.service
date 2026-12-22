@@ -1,0 +1,15 @@
+[Unit]
+Description=Put the newest live version of Spacecity 4092 on this server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/spacecity-update
+TimeoutStartSec=5min
+Nice=10
+UMask=0022
+ProtectSystem=strict
+ReadWritePaths=/opt/spacecity /var/lib/spacecity /var/lib/spacecity-update /run/lock
+ProtectHome=yes
+PrivateTmp=yes
