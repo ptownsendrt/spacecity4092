@@ -21,6 +21,7 @@ const STRUCTS = {
   passenger: { name: 'Passenger terminal', group: 'port', size: 4, cost: 9000, upkeep: 150, settlers: 160, freight: 80, dirt: 4, uses: 3 },
   turbine:   { name: 'Wind turbine', group: 'power', size: 1, cost: 500, upkeep: 4, mw: 5, dirt: 0 },
   methane:   { name: 'Methane plant', group: 'power', size: 3, cost: 3000, upkeep: 60, mw: 70, dirt: 44 },
+  orbital:   { name: 'Orbital solar', group: 'power', size: 3, cost: 8000, upkeep: 140, mw: 200, dirt: 0 },
   fusion:    { name: 'Fusion reactor', group: 'power', size: 4, cost: 15000, upkeep: 260, mw: 420, dirt: 0 },
   heat:      { name: 'Heat plant', group: 'heat', size: 2, cost: 1500, upkeep: 45, uses: 4, heat: 600, dirt: 5 },
   security:  { name: 'Security post', group: 'civic', size: 2, cost: 600, upkeep: 45, uses: .6, reach: 13 },

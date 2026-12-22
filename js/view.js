@@ -97,7 +97,7 @@ class View {
       }
       const q = c.st[i];
       if (q) { const e = c.structs[q - 1], S = STRUCTS[e.type]; this.slice(Art.struct(e.type), e.x, e.y, x, y);
-        if (x === e.x + S.size - 1 && y === e.y + S.size - 1) { if (e.type === 'turbine') this.blades(e.x + .5, e.y + .5, clock + i, k, P); if (e.type === 'methane' && !L) this.smoke(e.x + .55, e.y + .6, 76, clock, k, P); if (e.type === 'heat' && e.on && !L) this.smoke(e.x + 1.62, e.y + .4, 48, clock, k, P, '#fff4e4'); this.fly(t, k, P, e); } }
+        if (x === e.x + S.size - 1 && y === e.y + S.size - 1) { if (e.type === 'turbine') this.blades(e.x + .5, e.y + .5, clock + i, k, P); if (e.type === 'orbital' && !L) this.beam(e.x + 1.5, e.y + 1.5, clock, k, P); if (e.type === 'methane' && !L) this.smoke(e.x + .55, e.y + .6, 76, clock, k, P); if (e.type === 'heat' && e.on && !L) this.smoke(e.x + 1.62, e.y + .4, 48, clock, k, P, '#fff4e4'); this.fly(t, k, P, e); } }
       if (c.wire[i]) { const w = this.mask(c.wire, i, j => c.zone[j] || c.st[j]); this.stamp(Art.wire(w, c.road[i]), x, y); }
       g.globalAlpha = 1; this.out = false;
       const corner = !c.anc[i] && !q || (c.anc[i] && i === c.anc[i] + N) || (q && !c.structs[q - 1].on && i === at(c.structs[q - 1].x + STRUCTS[c.structs[q - 1].type].size - 1, c.structs[q - 1].y + STRUCTS[c.structs[q - 1].type].size - 1));
@@ -148,7 +148,7 @@ class View {
     const cast = (x, y, n, h, m) => { const s = h / 100, a = x + m, b = y + m, e = x + n - m, f = y + n - m; [[a, f], [a, b], [a + s, b - s], [e + s, b - s], [e + s, f - s], [e, f]].forEach((p, i) => i ? g.lineTo(...P(...p)) : g.moveTo(...P(...p))); g.closePath(); };
     for (const i of seen) { const x = i % N, y = i / N | 0;
       if (c.lvl[i]) { if (c.anc[i]) { if (c.anc[i] === i + 1) cast(x, y, 2, c.zone[i] === IND ? 60 : c.lvl[i] === 4 ? 85 : 165, .3); } else cast(x, y, 1, [0, 14, 26, 50][c.lvl[i]], .12); }
-      else if (c.st[i]) { const e = c.structs[c.st[i] - 1], n = STRUCTS[e.type].size; if (at(e.x, e.y) === i) cast(x, y, n, { fusion: 90, methane: 45, turbine: 26 }[e.type] || Art.TALL[e.type] || 16, n > 1 ? .15 : .3); }
+      else if (c.st[i]) { const e = c.structs[c.st[i] - 1], n = STRUCTS[e.type].size; if (at(e.x, e.y) === i) cast(x, y, n, { fusion: 90, orbital: 55, methane: 45, turbine: 26 }[e.type] || Art.TALL[e.type] || 16, n > 1 ? .15 : .3); }
       else if (c.terr[i] === CRAG) cast(x, y, 1, 26, .1); }
     g.fillStyle = `rgba(52,18,40,${.34 * (1 - this.dark)})`; g.fill();
   }
@@ -183,6 +183,14 @@ class View {
     f('M-4 .4 C-3.8 -1.2 -2 -1.3 -1 -1.4 L2 -1.2 C3.6 -.8 4.2 -.1 4.2 .6 L3.6 1.3 L-3.6 1.3Z', night ? Art.tone(col, -.4) : col); f('M-1.8 -1.3 C-1 -2.7 1.2 -2.7 2.2 -1.1Z', night ? '#ffe9b4' : '#a9e8f7'); f('M-1 -1.4 L-.4 -2.3 L.1 -2.3 L-.3 -1.4Z', '#ffffffb0'); f('M.4 -2.5 h.3 v1.3 h-.3Z M-3.6 .7 h7.2 v.6 h-7.2Z', '#22252c'); f('M-3 -.1 h5.6 v.3 h-5.6Z', '#ffffffa0'); f('M-2.8 1.2 h1.6 v.7 h-1.6Z M1.2 1.2 h1.6 v.7 h-1.6Z', '#7df0e0'); f('M3.7 -.1 h.6 v.6 h-.6Z', '#fffbe0'); f('M-4.2 -.2 h.5 v.7 h-.5Z', '#ff3b30'); g.restore();
   }
   blades(u, v, t, k, P) { const g = this.g, p = P(u, v, 53); g.strokeStyle = this.dark > .5 ? '#77708f' : '#fff6e6'; g.lineWidth = 2.4 * k; g.lineCap = 'round'; for (let i = 0; i < 3; i++) { const a = t * .9 + i * 2.094; g.beginPath(); g.moveTo(...p); g.lineTo(p[0] + Math.cos(a) * 21 * k, p[1] + Math.sin(a) * 21 * k); g.stroke(); } g.lineCap = 'butt'; }
+  /* power coming down from orbit to a receiver dish: a soft column that fades into the haze, with pulses running down it */
+  beam(u, v, t, k, P) {
+    const g = this.g, [x, y] = P(u, v, 72), tall = 420 * k, w = 9 * k, a = (.34 + this.dark * .3) * (.88 + Math.sin(t * 2.2) * .12), col = o => `rgba(150,255,238,${o.toFixed(3)})`;
+    const column = (w, a) => { const f = g.createLinearGradient(0, y - tall, 0, y); f.addColorStop(0, col(0)); f.addColorStop(.55, col(a * .6)); f.addColorStop(1, col(a)); g.fillStyle = f; g.fillRect(x - w / 2, y - tall, w, tall); };
+    for (let i = 1; i < 10; i++) column(w * .3 * i, a * .26);      // many thin layers, so the edge is soft
+    if (!this.still) for (let i = 0; i < 3; i++) { const s = (t * .45 + i / 3) % 1; g.fillStyle = col(a * s * 1.5); g.beginPath(); g.ellipse(x, y - tall * (1 - s), w * .75, w * .3, 0, 0, 7); g.fill(); }
+    const f = g.createRadialGradient(x, y, 0, x, y, 20 * k); f.addColorStop(0, col(a * 1.4)); f.addColorStop(1, col(0)); g.fillStyle = f; g.fillRect(x - 20 * k, y - 20 * k, 40 * k, 40 * k);
+  }
   bolt(x, y, k) { const g = this.g, s = Math.max(.7, Math.min(1.6, k)) * 1.1; g.beginPath(); [[2, -10], [-5, 1], [-1, 1], [-2, 9], [5, -3], [1, -3]].forEach((p, i) => i ? g.lineTo(x + p[0] * s, y + p[1] * s) : g.moveTo(x + p[0] * s, y + p[1] * s)); g.closePath(); g.lineWidth = 3 * s; g.strokeStyle = '#3a1420'; g.stroke(); g.fillStyle = '#ffe14d'; g.fill(); }
 
   /* ships: how often they land follows how many people and goods are moving */
