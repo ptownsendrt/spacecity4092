@@ -8,6 +8,11 @@ ENV=/etc/spacecity.env; KEY=/etc/spacecity-dkim.pem
 for c in postfix postconf openssl; do command -v "$c" >/dev/null || { echo "Missing $c. Run: dnf install -y postfix openssl" >&2; exit 1; }; done
 HOST=$(sed -n 's#^BASE_URL=https://\([^/:]*\).*#\1#p' "$ENV" | tail -1); [ -n "$HOST" ] || { echo "BASE_URL is not set in $ENV" >&2; exit 1; }
 
+# Postfix is shared by the whole server. If somebody set it up already, leave it alone.
+CHANGED=$(rpm -V postfix 2>/dev/null || true)
+if [ ! -f /etc/postfix/main.cf.before-spacecity ] && grep -qE '^..5.* /etc/postfix/main\.cf$' <<< "$CHANGED"; then
+  echo "Postfix is already set up on this server, perhaps for another site, so nothing was changed. Its settings are:" >&2; postconf -n >&2; exit 1
+fi
 [ -f /etc/postfix/main.cf.before-spacecity ] || cp -p /etc/postfix/main.cf /etc/postfix/main.cf.before-spacecity
 postconf -e "myhostname = $HOST" 'inet_interfaces = loopback-only' 'inet_protocols = ipv4' 'mynetworks = 127.0.0.0/8' \
   'mydestination = $myhostname, localhost' 'smtp_tls_security_level = may' 'maximal_queue_lifetime = 1h' 'bounce_queue_lifetime = 1h' \
