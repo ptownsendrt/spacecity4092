@@ -50,7 +50,7 @@ test('one heat pipe warms four tiles on each side, and the monorail still reache
 test('saves from before heating still load, towers and all', () => {
   const o = play(5, 'passenger', 6).c.save(); delete o.pipe; const c = City.load(o), was = c.pop; run(c, 6); assert.ok(c.pop > was * .8, was + ' -> ' + c.pop); });
 test('a city saved on the first, smaller map opens in the middle of the new one', () => {
-  const o = JSON.parse(require('node:fs').readFileSync(__dirname + '/old-city.json')), c = City.load(o), E = S.EDGE; assert.equal(o.v, 1); assert.equal(c.pop, 13564); assert.equal(c.save().v, 2);
+  const o = JSON.parse(require('node:fs').readFileSync(__dirname + '/old-city.json')), c = City.load(o), E = S.edge(64); assert.equal(o.v, 1); assert.equal(c.pop, 13564); assert.equal(c.save().v, 4);
   for (const [k, s] of o.structs.entries()) if (s) { const n = S.STRUCTS[s.type].size; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) assert.equal(c.st[at(s.x + E + x, s.y + E + y)], k + 1); }
   for (let i = 0; i < NN; i++) if (c.anc[i]) assert.ok(c.block(c.anc[i] - 1).includes(i)); run(c, 24); assert.ok(c.pop > 13000, 'pop ' + c.pop);
   const d = City.load(JSON.parse(JSON.stringify(c.save()))); assert.equal(d.pop, c.pop); });
@@ -69,10 +69,18 @@ test('each world has its own plants, and refuses the others', () => {
   for (const [w, yes, no] of [['titan', ['turbine', 'methane'], ['solar', 'fission']], ['moon', ['solar', 'fission'], ['turbine', 'methane']], ['europa', ['solar', 'fission'], ['turbine', 'methane']]]) {
     const c = new City(3, 'x', w); c.terr.fill(0); c.refresh(); put(c, 'frontier', 5, 5); let x = 20; for (const t of yes) { const was = c.mwMade; put(c, t, x += 5, 20); assert.equal(c.mwMade - was, c.mwOf(t)); } for (const t of no) assert.match(c.plan(t, 50, 50).why, /Not available/); for (const t of ['orbital', 'fusion', 'heat']) assert.ok(c.has(t)); }
   const mw = w => new City(3, 'x', w).mwOf('solar'); assert.ok(mw('moon') > mw('europa') && mw('europa') > 0); assert.throws(() => new City(1, 'x', 'mars')); assert.throws(() => new City(1, 'x', 'constructor')); });
+test('cities saved on the 96 wide map open in the middle of the new one, on every world', () => {
+  const all = JSON.parse(require('node:fs').readFileSync(__dirname + '/old-96.json')), E = S.edge(96), pops = { titan: 9654, moon: 8984, europa: 8446 };
+  for (const [world, o] of Object.entries(all)) { const c = City.load(o); assert.equal(o.v, world === 'titan' ? 2 : 3); assert.equal(c.world, world); assert.equal(c.pop, pops[world]); assert.equal(c.dark, 0);
+    const full = text => text.split(',').flatMap(p => { const [v, n] = p.split('x'); return Array(n ? +n : 1).fill(+v); });
+    for (const k of ['terr', 'zone', 'lvl', 'road', 'wire', 'pipe', 'st']) { const a = full(o[k]), b = c[k]; assert.equal(a.length, 96 * 96); a.forEach((v, i) => assert.equal(b[at(i % 96 + E, (i / 96 | 0) + E)], v, k)); if (k !== 'terr') assert.equal(b.reduce((n, v) => n + v, 0), a.reduce((n, v) => n + v, 0), k); }
+    for (const [k, s] of o.structs.entries()) if (s) assert.equal(c.st[at(s.x + E, s.y + E)], k + 1);
+    for (let i = 0; i < NN; i++) if (c.anc[i]) assert.ok(c.block(c.anc[i] - 1).includes(i));
+    for (const across of world === 'europa' ? [0, 1] : [0]) for (let y = 0; y < S.N; y++) { let wet = 0; for (let x = 0; x < S.N; x++) wet += c.terr[across ? at(y, x) : at(x, y)] === S.LAKE; assert.ok(wet, `${world}: the channel reaches the edge`); }
+    const d = City.load(JSON.parse(JSON.stringify(c.save()))); assert.deepEqual(d.save(), c.save()); run(c, 24); assert.ok(c.pop > pops[world] * .95, `${world} ${pops[world]} -> ${c.pop}`); } });
 test('the Moon and Europa have room to build and can support a city from every spaceport', () => {
   for (const world of ['moon', 'europa']) for (const [seed, port] of [[2, 'frontier'], [9, 'cargo'], [31, 'passenger']]) { const t = new City(seed, 'x', world).terr, n = [0, 0, 0]; t.forEach(k => n[k]++); assert.ok(n[0] > NN * .7 && n[1] > NN * .1 && n[2] > NN * .02, world + ' ' + n);
     const { c } = play(seed, port, 6, { world }); assert.ok(c.pop > 1200 && c.funds > 0, `${world} ${seed} ${port} pop ${c.pop} funds ${c.funds}`); } });
-test('a save remembers its world, and saves from before worlds open on Titan as they were', () => {
-  for (const w of ['moon', 'europa']) { const c = play(9, 'frontier', 3, { world: w }).c, d = City.load(JSON.parse(JSON.stringify(c.save()))); assert.equal(d.world, w); assert.equal(c.save().v, 3); run(c, 12); run(d, 12); assert.deepEqual(d.save(), c.save()); assert.throws(() => City.load({ ...c.save(), world: 'mars' })); }
-  const t = starter().save(); assert.equal(t.v, 2); assert.equal('world' in t, false); assert.equal(City.load(t).world, 'titan');
-  const old = new City(5).terr; assert.equal(require('node:crypto').createHash('sha1').update(old).digest('hex'), 'cd3523d10a403f82334bb80eb60ffb833612444e'); });
+test('a save remembers its world, and saves from before worlds open on Titan', () => {
+  for (const w of ['moon', 'europa']) { const c = play(9, 'frontier', 3, { world: w }).c, d = City.load(JSON.parse(JSON.stringify(c.save()))); assert.equal(d.world, w); assert.equal(c.save().v, 4); run(c, 12); run(d, 12); assert.deepEqual(d.save(), c.save()); assert.throws(() => City.load({ ...c.save(), world: 'mars' })); }
+  const t = JSON.parse(require('node:fs').readFileSync(__dirname + '/old-96.json')).titan; assert.equal('world' in t, false); assert.equal(City.load(t).world, 'titan'); assert.throws(() => City.load({ ...t, v: 5 })); });

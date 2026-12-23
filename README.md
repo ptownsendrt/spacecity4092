@@ -17,7 +17,11 @@ The city saves itself as it is played: in the browser, and for signed-in players
 points are separate copies. `Cloud.brief()` is the autosave note in the bottom right corner.
 
 A new game starts by choosing Titan, the Moon or Europa. Titan has wind turbines and the methane plant; the Moon and Europa have
-solar farms and the fission plant. A Titan save carries no world (version 2, as before); the others are version 3 with `world`.
+solar farms and the fission plant.
+
+The map is 136 tiles wide (`N` in `js/sim.js`). It was 64 at first (save version 1), then 96 (versions 2 and 3); saves are now
+version 4. `City.enlarge()` puts a city from a smaller map in the middle of the new one. To change the size again, add the old
+one there and to `pick()`, raise `SAVE_VERSION`, and keep a save from before, like `test/old-96.json`.
 
 ## Working on it and going live
 

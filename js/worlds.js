@@ -3,7 +3,7 @@
 (function () {
 'use strict';
 const { tone, rng, sprite, HW, HH, kit } = Art, { IWIN, COOL } = kit, { ICE, BONE, SLATE, STEEL, RUST, OCHRE, CORAL, TEAL } = kit.C;
-const N = Sim.N, mix = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const N = Sim.N, AREA = Sim.NN / 9216, LONG = 14 * N / 96, mix = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const PLAIN_INK = { map: {} };      // rocks here are lit in neutral greys, not the warm tones used under Titan's haze
 
 /* ---- the ground: relief first, lit from the left, then colour. look.paint gives the colour of one spot ---- */
@@ -18,7 +18,7 @@ function ground(city, look) {
     let m = at(shore); if (m > .02 && m < .98) m += (noise(x * 2.2, y * 2.2) - .5) * .2 + (noise(x * 7, y * 7) - .5) * .08;
     wet[o] = m; pit[o] = m > .1 ? at(deep) * Math.min(1, (m - .1) * 3) : 0; ht[o] = noise(x * 2.6, y * 2.6) * look.rough + noise(x * 9, y * 9) * .06 + look.relief(noise, x, y, m, pit[o], mark[o * 4 + 3] / 255);
   }
-  for (const [n, from, more] of look.craters) for (let k = 0; k < n; k++) { const cx = r() * N, cy = r() * N, cr = from + r() * r() * more, q = Math.ceil(cr * 1.7 * K);
+  for (const [n, from, more] of look.craters) for (let k = 0; k < n * AREA; k++) { const cx = r() * N, cy = r() * N, cr = from + r() * r() * more, q = Math.ceil(cr * 1.7 * K);
     for (let py = Math.max(0, cy * K - q | 0); py < Math.min(W, cy * K + q); py++) for (let px = Math.max(0, cx * K - q | 0); px < Math.min(W, cx * K + q); px++) { const e = Math.hypot(px / K - cx, py / K - cy) / cr, o = py * W + px; if (e > 1.7 || wet[o] > .3) continue; ht[o] += (e < 1 ? (e * e - .72) * .62 : (1.7 - e) * (1.7 - e) * .36) * Math.min(1, cr); } }
   const out = [0, 0, 0];
   for (let py = 0; py < W; py++) for (let px = 0; px < W; px++) {
@@ -108,14 +108,14 @@ Art.LOOKS = {
     hill, grit: ['40,40,48', '255,255,255', '44,44,52', '255,255,255', '20,20,28', '122,121,123', '205,204,202'], decor: decor('moon'),
     rough: .22, craters: [[26, 1, 2.6], [120, .3, 1], [900, .07, .26]], shade: .72, sun: [255, 253, 246], dusk: [12, 12, 20],
     /* bright rays thrown out by a few young craters */
-    marks(g, r) { for (let i = 0; i < 5; i++) { const x = r() * N, y = r() * N, s = 5 + r() * 9; for (let k = 0; k < 46; k++) { const a = r() * 6.283, l = s * (.25 + r() * r()), w = .05 + r() * .16; g.beginPath(); g.moveTo(x + Math.cos(a - w) * .8, y + Math.sin(a - w) * .8); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.lineTo(x + Math.cos(a + w) * .8, y + Math.sin(a + w) * .8); g.fillStyle = 'rgba(226,225,221,.16)'; g.fill(); } } },
+    marks(g, r) { for (let i = 0; i < 5 * AREA; i++) { const x = r() * N, y = r() * N, s = 5 + r() * 9; for (let k = 0; k < 46; k++) { const a = r() * 6.283, l = s * (.25 + r() * r()), w = .05 + r() * .16; g.beginPath(); g.moveTo(x + Math.cos(a - w) * .8, y + Math.sin(a - w) * .8); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.lineTo(x + Math.cos(a + w) * .8, y + Math.sin(a + w) * .8); g.fillStyle = 'rgba(226,225,221,.16)'; g.fill(); } } },
     relief: (noise, x, y, m, pit) => -clamp((m - .22) * 1.5, 0, 1) * 1.9 - pit * 3.4 + clamp(1 - Math.abs(m - .16) * 7, 0, 1) * .3,
     paint(o, noise, x, y, m, pit) { const n = noise(x * .2, y * .2) + (noise(x * .9 + 70, y * .9) - .5) * .16 + (noise(x * 3.1, y * 3.1 + 40) - .5) * .06, t = n * .6 + noise(x * 1.1 + 9, y * 1.1) * .4, sea = clamp((.46 - n) * 5, 0, 1), k = clamp((m - .4) * 2.4, 0, 1) * (.3 + pit * .5); o[0] = mix(mix(142, 186, t), 112, sea); o[1] = mix(mix(141, 184, t), 112, sea); o[2] = mix(mix(141, 180, t), 117, sea); o[0] = mix(o[0], 20, k); o[1] = mix(o[1], 20, k); o[2] = mix(o[2], 28, k); } },
   europa: { id: 'e', ground: c => ground(c, Art.LOOKS.europa), sky: europaSky, side: ['#a9c4d6', '#5b7f9b', '#7fa3bc', '#3d5f7c'], grid: '20,60,90', shadow: ['14,34,66', .4], glint: ['#8fb4e0', '#dff6ff'], spray: '#f2fbff', tile: '#d3e2ec', map: ['#d3e2ec', '#1f5c86', '#8fb4cc'],
     crag: [['#c3dbe9', '#d6e8f2', '#b3cfe0', '#cde1ed', '#bcd5e5'], '#ffffff', '#dcecf5', '#ffffff'], grit: ['60,100,130', '255,255,255', '110,84,76', '255,255,255', '40,70,100', '150,184,206', '240,249,255'], decor: decor('europa'),
     rough: .2, craters: [[7, .6, 1.4], [70, .1, .3]], shade: .5, sun: [255, 255, 255], dusk: [38, 66, 104],
     /* the long rust-coloured cracks that cross the whole moon: a stain, two dark edges and a pale middle */
-    marks(g, r) { for (let i = 0; i < 40; i++) { const x = r() * N, y = r() * N, a = [.35, 1.25, 2.3][i % 3] + (r() - .5) * .7, l = i < 14 ? N * 1.2 : 9 + r() * 26, bend = (r() - .5) * l * .4, w = i < 14 ? .34 + r() * .4 : .16 + r() * .2, ex = Math.cos(a), ey = Math.sin(a);
+    marks(g, r) { for (let i = 0; i < 26 * AREA + LONG; i++) { const x = r() * N, y = r() * N, a = [.35, 1.25, 2.3][i % 3] + (r() - .5) * .7, l = i < LONG ? N * 1.2 : 9 + r() * 26, bend = (r() - .5) * l * .4, w = i < LONG ? .34 + r() * .4 : .16 + r() * .2, ex = Math.cos(a), ey = Math.sin(a);
       for (const [off, wide, col] of [[0, 3.2, 'rgba(172,116,88,.16)'], [0, 1.7, 'rgba(160,98,70,.3)'], [-.42, .3, 'rgba(118,62,44,.72)'], [.42, .3, 'rgba(118,62,44,.72)'], [0, .36, 'rgba(240,228,220,.75)']]) { const u = x - ey * off * w, v = y + ex * off * w; g.beginPath(); g.moveTo(u - ex * l, v - ey * l); g.quadraticCurveTo(u - ey * bend, v + ex * bend, u + ex * l, v + ey * l); g.strokeStyle = col; g.lineWidth = wide * w; g.stroke(); } } },
     relief: (noise, x, y, m, pit, mark) => mark * .16 - clamp((m - .2) * 1.6, 0, 1) * .22,
     paint(o, noise, x, y, m, pit) {

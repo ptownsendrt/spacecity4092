@@ -2,11 +2,11 @@
    so it runs the same in a browser, in tests, and later on a server. */
 (function (root) {
 'use strict';
-const N = 96, NN = N * N;
-const OLD = 64, EDGE = (N - OLD) / 2;       // maps were 64 wide at first; those cities now sit in the middle of a bigger one
+const N = 136, NN = N * N;      // at most 181: some grids below hold tile numbers in 16 bits
+const FIRST = 64, SECOND = 96, edge = M => (N - M) / 2;       // maps were 64 wide at first, then 96; those cities now sit in the middle of a bigger one, this far from its edge
 const PLAIN = 0, LAKE = 1, CRAG = 2;
 const HAB = 1, COM = 2, IND = 3;
-const TICKS_PER_MONTH = 4, SAVE_VERSION = 2, WORLD_SAVE = 3;      // cities on worlds other than Titan save as version 3, so an older copy of the game refuses them instead of opening them as Titan
+const TICKS_PER_MONTH = 4, SAVE_VERSION = 4;      // 1 is a 64 wide map, 2 a 96 wide one on Titan, 3 a 96 wide one on another world, 4 this size on any world. An older copy of the game refuses a newer save
 
 /* People living in, or jobs provided by, one tile at each building level.
    Levels 4 and 5 are 2x2 buildings; the figure is still per tile. */
@@ -79,7 +79,11 @@ const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 
 /* Which design stands on a plot. The view draws design pick(i) % DESIGNS; most designs carry a rooftop greenhouse.
    BARE lists the ones that do not, by zone and level. test/look.js checks both tables against the pictures. */
-const pick = i => { const x = i % N - EDGE, y = (i / N | 0) - EDGE; return mix(x >= 0 && y >= 0 && x < OLD && y < OLD ? y * OLD + x : OLD * OLD + i); };      // tiles of the first, smaller map keep the designs they had
+const pick = i => {      // tiles of the smaller maps keep the designs they had
+  let from = 0;
+  for (const M of [FIRST, SECOND]) { const x = i % N - edge(M), y = (i / N | 0) - edge(M); if (x >= 0 && y >= 0 && x < M && y < M) return mix(from + y * M + x); from += M * M; }
+  return mix(from + i);
+};
 const mix = i => { let h = Math.imul(i + 1, 0x9E3779B1); h ^= h >>> 15; h = Math.imul(h, 0x85EBCA6B); h ^= h >>> 13; h = Math.imul(h, 0xC2B2AE35); return (h ^ h >>> 16) >>> 0; };
 const DESIGNS = [0, [0, 18, 18, 18, 15, 15], [0, 18, 18, 18, 16, 16], [0, 18, 18, 18, 16, 16]];
 const BARE = [0,
@@ -162,8 +166,9 @@ class City {
   has(type) { return !WORLDS[this.world].without.includes(type); }      // can this be built on this world?
   mwOf(type) { return type === 'solar' ? WORLDS[this.world].solar || 0 : STRUCTS[type].mw || 0; }
 
-  makeTerrain() {
-    if (this.world === 'moon') return this.makeMoon();
+  /* rivers: whether to add the long channels that cross the map */
+  makeTerrain(rivers = true) {
+    if (this.world === 'moon') return this.makeMoon(rivers);
     const noise = (cell) => {
       const g = Math.ceil(N / cell) + 2, v = Array.from({ length: g * g }, () => this.rand());
       return (x, y) => {
@@ -183,6 +188,7 @@ class City {
     if (icy) for (let i = 0; i < NN; i++) k[i] = 1 - Math.abs(k[i] - .5);      // long narrow ridges in place of round hills
     const lake = cut(h, icy ? .11 : .17), crag = cut(k, icy ? .94 : .93);
     for (let i = 0; i < NN; i++) this.terr[i] = h[i] < lake ? LAKE : k[i] > crag ? CRAG : PLAIN;
+    if (!rivers) return;
     if (icy) { this.channel(); this.channel(true); return; }      // two cracks cross the ice
     // one methane river across the map
     let x = 8 + this.rand() * (N - 16), drift = 0;
@@ -201,7 +207,7 @@ class City {
     }
   }
   /* craters of every size with a few hills on their rims, and one old lava channel */
-  makeMoon() {
+  makeMoon(rivers) {
     let low = 0; const rims = [];
     while (low < NN * .13) {
       const r = 1.3 + this.rand() ** 2.2 * 6.2, cx = this.rand() * N, cy = this.rand() * N, a = this.rand() * 6.283, b = this.rand() * 6.283;
@@ -213,8 +219,8 @@ class City {
     }
     const hill = (u, v, r) => { for (let y = Math.max(0, v - r | 0); y < Math.min(N, v + r + 1); y++) for (let x = Math.max(0, u - r | 0); x < Math.min(N, u + r + 1); x++) if (Math.hypot(x + .5 - u, y + .5 - v) < r * (.75 + this.rand() * .35) && this.terr[at(x, y)] === PLAIN) this.terr[at(x, y)] = CRAG; };
     for (const [cx, cy, r, a] of rims) for (let k = 0; k < 3; k++) { const t = a + k * .45; hill(cx + Math.cos(t) * (r + 1.6), cy + Math.sin(t) * (r + 1.6), 1.2 + this.rand() * 1.2); }
-    for (let k = 0; k < 26; k++) hill(this.rand() * N, this.rand() * N, 1 + this.rand() * 2.2);
-    this.channel();
+    for (let k = 0; k < NN / 354; k++) hill(this.rand() * N, this.rand() * N, 1 + this.rand() * 2.2);
+    if (rivers) this.channel();
   }
 
   /* ---- building ---- */
@@ -492,8 +498,8 @@ class City {
       this.dirt[i] = clamp(D[i] * 2.6, 0, 100);
       const v0 = old ? old[i] : 35;
       this.crime[i] = clamp(C[i] * .9 + (C[i] > 2 ? (45 - v0) * .3 + this.unemployment * 35 : 0) - this.guard[i] * 55, 0, 100);
-      this.value[i] = clamp(27 + Math.min(16, L[i] * 40) + Math.min(28, G[i] * 330 + W[i] * 300) + Math.min(9, F[i] * 110) + Math.min(24, T[i] * 22) + Math.min(14, C[i] * .5)
-        + this.guard[i] * 5 - this.dirt[i] * .5 - this.crime[i] * .3 - J[i] * .15, 0, 100);
+      this.value[i] = Math.round(4 * clamp(27 + Math.min(16, L[i] * 40) + Math.min(28, G[i] * 330 + W[i] * 300) + Math.min(9, F[i] * 110) + Math.min(24, T[i] * 22) + Math.min(14, C[i] * .5)
+        + this.guard[i] * 5 - this.dirt[i] * .5 - this.crime[i] * .3 - J[i] * .15, 0, 100)) / 4;      // in quarters, so a save stays small
     }
     let v = 0, d = 0, c = 0, n = 0;
     for (let i = 0; i < NN; i++) if (this.lvl[i] && this.zone[i] === HAB) { v += this.value[i]; d += this.dirt[i]; c += this.crime[i]; n++; }
@@ -675,37 +681,40 @@ class City {
 
   /* ---- saving ---- */
   save() {
-    const o = this.world === 'titan' ? { v: SAVE_VERSION } : { v: WORLD_SAVE, world: this.world };
+    const o = { v: SAVE_VERSION, world: this.world };
     for (const k of ['seed', 'rng', 'name', 'funds', 'tick', 'tax', 'fund', 'loans', 'waiting', 'history', 'log', 'told', 'rank', 'last', 'moved', 'boom', 'trend']) o[k] = this[k];
     o.structs = this.structs.map(s => s && { type: s.type, x: s.x, y: s.y });
     for (const k of ['terr', 'zone', 'lvl', 'road', 'wire', 'anc', 'st']) o[k] = pack(this[k]);
     o.pipe = pack(this.pipe); o.value = pack(this.value);   // crime depends on last month's land value
     return JSON.parse(JSON.stringify(o));
   }
-  /* A city saved on the first, 64 wide map goes in the middle of a new one. Its lakes run on into the new land, and so does its river. */
+  /* A city saved on a smaller map goes in the middle of a new one. Its lakes run on into the new land, and so do its rivers. */
   static enlarge(o) {
-    const c = new City(o.seed, o.name), M = OLD, shift = i => at(i % M + EDGE, (i / M | 0) + EDGE), n = { ...o, v: 2 };
-    const old = k => unpack(o[k], new Float64Array(M * M)), terr = old('terr'), near = (x, y) => terr[clamp(y - EDGE, 0, M - 1) * M + clamp(x - EDGE, 0, M - 1)];
+    const M = o.v === 1 ? FIRST : SECOND, E = edge(M), world = o.v === 3 ? o.world : 'titan', shift = i => at(i % M + E, (i / M | 0) + E), n = { ...o, v: SAVE_VERSION, world };      // every city from before there were other worlds is on Titan
+    const c = new City(o.seed, o.name, world); c.rng = c.seed; c.terr.fill(PLAIN); c.makeTerrain(false);
+    const old = k => unpack(o[k], new Float64Array(M * M)), terr = old('terr'), near = (x, y) => terr[clamp(y - E, 0, M - 1) * M + clamp(x - E, 0, M - 1)];
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const i = at(x, y), d = Math.max(EDGE - x, x - EDGE - M + 1, EDGE - y, y - EDGE - M + 1);
+      const i = at(x, y), d = Math.max(E - x, x - E - M + 1, E - y, y - E - M + 1);
       if (d <= 0) c.terr[i] = near(x, y);
       else { const e = near(x, y) === LAKE, here = c.terr[i] === LAKE; if (e && d < 3 + (c.seed + x * 7 + y * 5) % 3) c.terr[i] = LAKE; else if (here && !e && d < 3) c.terr[i] = PLAIN; }
     }
-    for (const [row, step] of [[0, -1], [M - 1, 1]]) {      // the narrowest inlet on the edge is taken for the river
-      let from = -1, best = 1e9; for (let x = 0; x < M; x++) if (terr[row * M + x] === LAKE) { let w = 0; while (x + w < M && terr[row * M + x + w] === LAKE) w++; if (w > 1 && w < best) { best = w; from = x + (w >> 1) - 1; } x += w; }
-      if (from < 0) continue; let x = from + EDGE, drift = 0;
-      for (let y = row + EDGE + step; y >= 0 && y < N; y += step) { drift = clamp(drift + (c.rand() - .5) * .7, -1, 1); x = clamp(x + drift, 2, N - 4); for (let w = 0; w < 2; w++) c.terr[at((x | 0) + w, y)] = LAKE; }
+    // the narrowest inlet on an edge is taken for the river. Those on Titan and the Moon run from top to bottom; Europa has one from side to side as well
+    for (const across of world === 'europa' ? [false, true] : [false]) for (const [row, step] of [[0, -1], [M - 1, 1]]) {
+      const wet = x => terr[across ? x * M + row : row * M + x] === LAKE;
+      let from = -1, best = 1e9; for (let x = 0; x < M; x++) if (wet(x)) { let w = 0; while (x + w < M && wet(x + w)) w++; if (w > 1 && w < best) { best = w; from = x + (w >> 1) - 1; } x += w; }
+      if (from < 0) continue; let x = from + E, drift = 0;
+      for (let y = row + E + step; y >= 0 && y < N; y += step) { drift = clamp(drift + (c.rand() - .5) * .7, -1, 1); x = clamp(x + drift, 2, N - 4); for (let w = 0; w < 2; w++) c.terr[across ? at(y, (x | 0) + w) : at((x | 0) + w, y)] = LAKE; }
     }
     n.terr = pack(c.terr);
     for (const k of ['zone', 'lvl', 'road', 'wire', 'anc', 'st', 'pipe', 'value']) { if (!o[k]) continue; const a = old(k), b = new Float64Array(NN).fill(k === 'value' ? 27 : 0); for (let i = 0; i < M * M; i++) b[shift(i)] = k === 'anc' && a[i] ? shift(a[i] - 1) + 1 : a[i]; n[k] = pack(b); }
-    n.structs = o.structs.map(s => s && { ...s, x: s.x + EDGE, y: s.y + EDGE });
+    n.structs = o.structs.map(s => s && { ...s, x: s.x + E, y: s.y + E });
     n.log = o.log.map(e => e.i === undefined || e.i === null ? e : { ...e, i: shift(e.i) });
     return n;
   }
   static load(o) {
-    if (o && o.v === 1) o = City.enlarge(o);
-    if (!o || o.v !== SAVE_VERSION && o.v !== WORLD_SAVE) throw new Error('Unknown save');
-    const c = new City(o.seed, o.name, o.v === WORLD_SAVE ? o.world : 'titan');      // every city from before there were other worlds is on Titan
+    if (o && [1, 2, 3].includes(o.v)) o = City.enlarge(o);
+    if (!o || o.v !== SAVE_VERSION) throw new Error('Unknown save');
+    const c = new City(o.seed, o.name, o.world);
     for (const k of ['terr', 'zone', 'lvl', 'road', 'wire', 'anc', 'st']) unpack(o[k], c[k]);
     for (const k of ['rng', 'funds', 'tick', 'tax', 'fund', 'loans', 'waiting', 'history', 'log', 'told', 'rank', 'last', 'moved', 'boom', 'trend', 'structs']) c[k] = JSON.parse(JSON.stringify(o[k]));
     unpack(o.value, c.value); if (o.pipe) unpack(o.pipe, c.pipe);      // saves from before heating have no pipes
@@ -713,6 +722,6 @@ class City {
   }
 }
 
-root.Sim = { City, N, NN, STRUCTS, WORLDS, PRICE, HEAT_REACH, LOAN, RANKS, HOLDS, HAB, COM, IND, PLAIN, LAKE, CRAG, at, inside, SIDES, pick, mix, EDGE, FUN_FROM, TICKET, DESIGNS, TICKS_PER_MONTH };
+root.Sim = { City, N, NN, STRUCTS, WORLDS, PRICE, HEAT_REACH, LOAN, RANKS, HOLDS, HAB, COM, IND, PLAIN, LAKE, CRAG, at, inside, SIDES, pick, mix, edge, FUN_FROM, TICKET, DESIGNS, TICKS_PER_MONTH };
 if (typeof module !== 'undefined') module.exports = root.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

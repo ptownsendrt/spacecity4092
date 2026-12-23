@@ -77,7 +77,7 @@ test('refuses damaged, huge and too many requests', async t => {
   const { client } = await setup(t, { maxUsers: 1 }), a = client(); await a.mail('ann@b.test');
   for (const save of [null, {}, { ...SAVE, zone: '1' }, { ...SAVE, funds: 'x' }, { ...SAVE, structs: [{ type: 'nope', x: 1, y: 1 }] }, { ...SAVE, structs: Array(5000).fill(null) }, { ...SAVE, v: 9 }]) assert.equal((await a.go('POST', '/api/cities', { save })).status, 422);
   assert.equal((await a.go('POST', '/api/cities', '{bad')).status, 400);
-  assert.equal((await a.go('POST', '/api/cities', { save: SAVE, x: 'y'.repeat(500e3) }).catch(() => ({ status: 413 }))).status, 413);
+  assert.equal((await a.go('POST', '/api/cities', { save: SAVE, x: 'y'.repeat(1100e3) }).catch(() => ({ status: 413 }))).status, 413);
   const b = client('10.1.1.1'); let last; for (let k = 0; k < 9; k++) last = await b.go('POST', '/api/link', { email: `n${k}@b.test` }); assert.equal(last.status, 429);
   const x = client('10.1.1.2'); let s = 0; for (let k = 0; k < 245; k++) s = (await x.go('GET', '/api/me')).status; assert.equal(s, 429);
 });

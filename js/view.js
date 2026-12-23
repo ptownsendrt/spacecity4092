@@ -1,7 +1,7 @@
 /* Spacecity 4092: draws the city at an angle and turns screen positions into tiles. */
 (function () {
 'use strict';
-const { N, NN, STRUCTS, HAB, IND, LAKE, CRAG, at, inside } = Sim, { HW, HH } = Art;
+const { N, NN, STRUCTS, HAB, IND, LAKE, CRAG, at, inside } = Sim, { HW, HH } = Art, FAR = 19 / N;      // the furthest the view can pull back
 const DAY = 480;          // seconds for a full day and night
 const LAYERS = {      // name, value from 0 to 1, colours from low to high
   value: ['Land value', (c, i) => c.value[i] / 80, ['#5b2742', '#c4683c', '#ffe9a8']],
@@ -34,11 +34,11 @@ class View {
     const look = Art.LOOKS[city.world]; if (look !== Art.look) { Art.look = look; this.pebbles = this.mc = null; this.fit(); }
     this.city = city; this.ground = look.ground(city); this.ships = []; this.free = []; this.freeAt = 0; this.pick = -1;
   }
-  clampCam() { const c = this.cam, b = N * HW; c.z = Math.min(4.5, Math.max(.2, c.z)); c.x = Math.min(b, Math.max(-b, c.x)); c.y = Math.min(N * HH * 2, Math.max(0, c.y)); }
+  clampCam() { const c = this.cam, b = N * HW; c.z = Math.min(4.5, Math.max(FAR, c.z)); c.x = Math.min(b, Math.max(-b, c.x)); c.y = Math.min(N * HH * 2, Math.max(0, c.y)); }
   toScreen(u, v, z = 0) { const c = this.cam; return [((u - v) * HW - c.x) * c.z + this.w / 2, ((u + v) * HH - z - c.y) * c.z + this.h / 2]; }
   toTile(px, py) { const c = this.cam, X = (px - this.w / 2) / c.z + c.x, Y = (py - this.h / 2) / c.z + c.y; return [Math.floor(X / HW / 2 + Y / HH / 2), Math.floor(Y / HH / 2 - X / HW / 2)]; }
   centre(u, v) { this.cam.x = (u - v) * HW; this.cam.y = (u + v) * HH; this.clampCam(); }
-  zoom(k, px = this.w / 2, py = this.h / 2) { const c = this.cam, x = (px - this.w / 2) / c.z + c.x, y = (py - this.h / 2) / c.z + c.y; c.z = Math.min(4.5, Math.max(.2, c.z * k)); c.x = x - (px - this.w / 2) / c.z; c.y = y - (py - this.h / 2) / c.z; this.clampCam(); }
+  zoom(k, px = this.w / 2, py = this.h / 2) { const c = this.cam, x = (px - this.w / 2) / c.z + c.x, y = (py - this.h / 2) / c.z + c.y; c.z = Math.min(4.5, Math.max(FAR, c.z * k)); c.x = x - (px - this.w / 2) / c.z; c.y = y - (py - this.h / 2) / c.z; this.clampCam(); }
 
   /* Large sprites are cut into upright strips, one for each front tile, so neighbours overlap correctly. */
   stamp(s, x, y, strip) {
@@ -163,7 +163,7 @@ class View {
     if (this.still || !Art.look.air) return;
     const puff = this.puff || (this.puff = [0, 1].map(d => { const c = document.createElement('canvas'); c.width = 512; c.height = 200; const g = c.getContext('2d'), r = Art.rng(8); for (let i = 0; i < 46; i++) { const x = 70 + r() * 372, y = 60 + r() * 80, s = (22 + r() * 46) * (1 - Math.abs(x - 256) / 420), f = g.createRadialGradient(x, y, 0, x, y, s); f.addColorStop(0, d ? 'rgba(60,20,40,.2)' : 'rgba(255,226,180,.2)'); f.addColorStop(1, d ? 'rgba(60,20,40,0)' : 'rgba(255,226,180,0)'); g.fillStyle = f; g.fillRect(x - s, y - s, s * 2, s * 2); } return c; }));
     const g = this.g, o = this.origin, span = N * HW * 2 + 1600; g.globalAlpha = shade ? .5 * (1 - this.dark) : (.55 + this.rain * .3) * (1 - this.dark * .75);
-    for (let i = 0; i < 9; i++) { const s = 1.5 + i % 3 * .6, X = ((t * .011 * (1 + i * .13) + i * 1370) % span) - span / 2, Y = (i * 811 % 1900) * N / 64 + 60; g.drawImage(puff[shade ? 1 : 0], (X - 256 * s + (shade ? 130 : 0)) * k + o[0], (Y - 100 * s - (shade ? 0 : 230)) * k + o[1], 512 * s * k, 200 * s * k); }
+    for (let i = 0; i < NN / 1024; i++) { const s = 1.5 + i % 3 * .6, X = ((t * .011 * (1 + i * .13) + i * 1370) % span) - span / 2, Y = (i * 811 % 1900) * N / 64 + 60; g.drawImage(puff[shade ? 1 : 0], (X - 256 * s + (shade ? 130 : 0)) * k + o[0], (Y - 100 * s - (shade ? 0 : 230)) * k + o[1], 512 * s * k, 200 * s * k); }
     g.globalAlpha = 1;
   }
   /* methane falls slowly here, in fat drops */

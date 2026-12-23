@@ -347,7 +347,7 @@ function ground(city) {
   const L = (x, y) => city.terr[Math.min(N - 1, Math.max(0, y)) * N + Math.min(N - 1, Math.max(0, x))] === 1 ? 1 : 0;
   // relief first: dunes, craters and fractures, then light it from the left
   const wet = new Float32Array(W * W), ht = new Float32Array(W * W), low = new Float32Array(W * W), craters = [];
-  for (let i = 0; i < 58; i++) craters.push([r() * N, r() * N, .5 + r() * r() * 3.4]);
+  for (let i = 0; i < N * N / 159; i++) craters.push([r() * N, r() * N, .5 + r() * r() * 3.4]);
   for (let py = 0; py < W; py++) for (let px = 0; px < W; px++) {
     const x = px / K, y = py / K, fx = x - .5, fy = y - .5, i = Math.floor(fx), j = Math.floor(fy), a = fx - i, b = fy - j, o = py * W + px;
     let m = (L(i, j) * (1 - a) + L(i + 1, j) * a) * (1 - b) + (L(i, j + 1) * (1 - a) + L(i + 1, j + 1) * a) * b;

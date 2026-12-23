@@ -5,7 +5,7 @@ const http = require('node:http'), fs = require('node:fs'), path = require('node
 const { createHash, timingSafeEqual } = require('node:crypto');
 const { Store, LIMITS, LINK_MINUTES, SESSION_DAYS, token } = require('./store.js');
 
-const MAX_BODY = 400e3, MAX_CITY = 1.5e6;
+const MAX_BODY = 1e6, MAX_CITY = 1.5e6;
 
 function settings(env = process.env) {
   const address = (name, text) => {
