@@ -8,7 +8,7 @@ const view = new View($('map'));
 let city, tool = 'look', speed = 1, held = null, lastNews = null, open = null, started = false;
 
 /* ---- tools ---- */
-const TOOLS = [['look', 'Inspect'], ['clear', 'Clear', PRICE.clear], ['road', 'Monorail', PRICE.road], ['wire', 'Power line', PRICE.wire], ['pipe', 'Heat pipe', PRICE.pipe], ['hab', 'Habitat', PRICE.zone], ['com', 'Commerce', PRICE.zone], ['ind', 'Industry', PRICE.zone],
+const TOOLS = [['look', 'Inspect'], ['clear', 'Clear', PRICE.clear], ['road', 'Monorail', PRICE.road], ['double', 'Double-decker', PRICE.road * Sim.DOUBLE], ['wire', 'Power line', PRICE.wire], ['pipe', 'Heat pipe', PRICE.pipe], ['hab', 'Habitat', PRICE.zone], ['com', 'Commerce', PRICE.zone], ['ind', 'Industry', PRICE.zone],
   ...['turbine', 'solar', 'methane', 'fission', 'orbital', 'fusion', 'heat', 'security', 'rescue'].map(t => [t, STRUCTS[t].name, STRUCTS[t].cost]), ['civic', 'Schools, hospitals', 'More'], ['parks', 'Parks', 'More'], ['fun', 'Entertainment', 'More'], ['rewards', 'Rewards', 'More'], ...['frontier', 'cargo', 'passenger'].map(t => [t, STRUCTS[t].name, STRUCTS[t].cost])];
 /* these buttons open a list of places to choose from */
 const MENUS = {
@@ -21,14 +21,15 @@ const MENUS = {
 const PERKS = { mansion: 'Lifts approval, and the land value around it', statue: 'Lifts approval and land value, and needs no power', elevator: `Lands ${STRUCTS.elevator.settlers} settlers a month and ships goods`, arcology: `Homes for ${num(STRUCTS.arcology.homes)} people, who also work inside` };
 const rankOf = t => RANKS[STRUCTS[t].rank];
 const menuOf = id => STRUCTS[id] && (STRUCTS[id].rank ? 'rewards' : { park: 'parks', fun: 'fun', learn: 'civic', care: 'civic' }[STRUCTS[id].group]);
-const DRAGS = { road: 1, wire: 1, pipe: 1, hab: 1, com: 1, ind: 1, clear: 1 };
+const DRAGS = { road: 1, double: 1, wire: 1, pipe: 1, hab: 1, com: 1, ind: 1, clear: 1 };
 function icon(cv, id, W = 128, H = 80, look = 0) {
   cv.width = W; cv.height = H; const g = cv.getContext('2d'); g.lineCap = g.lineJoin = 'round';
   const put = (s, k, x = W / 2, y = H - 4) => g.drawImage(s.c, x - s.w * k / 2, y - s.t * k, s.w * k, s.t * k);
-  if (id === 'road' || id === 'wire' || id === 'pipe') { g.fillStyle = Art.look.tile; g.beginPath(); g.moveTo(64, 4); g.lineTo(126, 40); g.lineTo(64, 76); g.lineTo(2, 40); g.fill(); }
+  if (['road', 'double', 'wire', 'pipe'].includes(id)) { g.fillStyle = Art.look.tile; g.beginPath(); g.moveTo(64, 4); g.lineTo(126, 40); g.lineTo(64, 76); g.lineTo(2, 40); g.fill(); }
   if (MENUS[id]) { for (const [t, k, x, y] of { parks: [['grand', .62, 64, 78]], fun: [['basketball', .56, 64, 78]], rewards: [['statue', .52, 64, 78]], civic: [['hospital', .52, 64, 78]] }[id]) put(Art.struct(t), k, x, y); }
   else if (STRUCTS[id]) { const s = Art.struct(id, look); put(s, Math.min((W - 8) / s.w, (H - 6) / (s.t - 8), W === 240 ? 2.1 : 1.3)); }
   else if (id === 'road') { for (const i of [-1, 0, 1]) put(Art.rail(10, false, 0, '', i === 0), .8, W / 2 + i * 25.6, H / 2 + 20 + i * 12.8); }
+  else if (id === 'double') { for (const i of [-1, 0, 1]) put(Art.rail2(10, 10, false, 1), .8, W / 2 + i * 25.6, H / 2 + 24 + i * 12.8); }
   else if (id === 'wire') put(Art.wire(10), 1.1, W / 2, H - 12);
   else if (id === 'pipe') for (const [w, c] of [[17, '#2c1522'], [12, '#ff7a1c'], [4, '#ffd27a']]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(30, 22); g.lineTo(64, 41); g.lineTo(98, 22); g.moveTo(64, 41); g.lineTo(64, 41); g.lineTo(34, 58); g.stroke(); }
   else if (id === 'hab' || id === 'com' || id === 'ind') { const z = { hab: 1, com: 2, ind: 3 }[id]; put(Art.zone(z), 1.5, W / 2, H - 2); const s = Art.building(z, z === 2 ? 3 : 2, 0); put(s, 1.05); }
@@ -39,14 +40,14 @@ $('tools').innerHTML = TOOLS.map(([id, name, cost]) => `<button id="t-${id}" dat
 TOOLS.forEach(([id]) => icon($('t-' + id).firstChild, id));
 $('tools').onclick = e => { const b = e.target.closest('button'); if (b) MENUS[b.dataset.tool] ? open === b.dataset.tool ? shut() : card(b.dataset.tool) : choose(b.dataset.tool); };
 /* the tools, the tile under their pictures and the colours of the panels follow the world */
-function dress(world) { document.documentElement.dataset.world = world; TOOLS.forEach(([id]) => { if (STRUCTS[id]) $('t-' + id).hidden = !city.has(id); else if (['road', 'wire', 'pipe'].includes(id)) icon($('t-' + id).firstChild, id); }); }
+function dress(world) { document.documentElement.dataset.world = world; TOOLS.forEach(([id]) => { if (STRUCTS[id]) $('t-' + id).hidden = !city.has(id); else if (['road', 'double', 'wire', 'pipe'].includes(id)) icon($('t-' + id).firstChild, id); }); }
 let before = null; const show = l => { $('layer').value = l; $('layer').onchange({ target: $('layer') }); };
 /* in the underground view the clear tool digs up pipes and leaves the city alone */
 const job = () => tool === 'clear' && view.layer === 'heat' ? 'unpipe' : tool;
 let style = 0;      // which design of a school or hospital is being placed
 function choose(id, look = 0) {
   tool = id; style = look; TOOLS.forEach(([t]) => { const on = t === id || t === menuOf(id); $('t-' + t).classList.toggle('on', on); $('t-' + t).setAttribute('aria-pressed', on); });
-  $('map').classList.toggle('hand', id === 'look'); view.grid = id !== 'look'; view.ghost = null; $('tip').hidden = true;
+  $('map').classList.toggle('hand', id === 'look'); view.grid = id !== 'look'; view.busy = id === 'double'; view.ghost = null; $('tip').hidden = true;
   if (id === 'pipe' && view.layer !== 'heat') { before = view.layer; show('heat'); } else if (id !== 'pipe' && id !== 'clear' && before !== null) { show(before); before = null; }      // laying pipes opens the underground view
   if (id !== 'look') { view.pick = -1; if (open === 'look' || open === 'award' || MENUS[open]) shut(); }
 }
@@ -192,7 +193,7 @@ function look() {
     else if (l > 2 && !c.heated[i]) why = l === 3 ? `Too cold to become a tower. It needs a heat pipe within ${Sim.HEAT_REACH} tiles, joined to a heat plant.` : `This tower is cold, which people dislike. It needs a heat pipe within ${Sim.HEAT_REACH} tiles, joined to a heat plant.`;
     else if (c.demand[z] < -.1) why = `There is little demand for ${ZN[z].toLowerCase()} right now.`; else if (z === HAB && c.waiting < 12) why = 'Waiting for the next ship of settlers.';
     else if (l < 5) { const v = c.value[i]; why = c.dirt[i] > 40 && z !== 3 ? 'Pollution is holding this plot back.' : v < 42 && l >= 2 ? 'Higher land value would bring bigger buildings.' : 'Growing.'; } else why = 'As large as it gets.';
-  } else if (c.road[i]) { name = c.terr[i] === 1 ? 'Monorail bridge' : 'Monorail'; rows.push(['Passengers', grade(c.jam[i], ['Light', 'Moderate', 'Heavy', 'Jammed'])]); if (c.toPort.dist[i] < 0) why = 'Not joined to a spaceport.'; }
+  } else if (c.road[i]) { const two = c.road[i] > 1; name = (two ? 'Double-decker monorail' : 'Monorail') + (c.terr[i] === 1 ? ' bridge' : ''); rows.push(['Crowding', grade(c.jam[i], ['Light', 'Moderate', 'Heavy', 'Jammed'])], ['Riders', num(c.riders[i])], ['Runs freely up to', num(35 * Sim.TRACK * c.road[i] * (.6 + .4 * c.fund.road / 100))]); if (c.jam[i] >= 35) why = two ? 'Still crowded with two levels. Bring jobs closer to homes, or add a shorter route.' : 'Crowded. Upgrade it to double-decker for twice the room.'; if (c.toPort.dist[i] < 0) why = 'Not joined to a spaceport.'; }
   else { const w = WORLDS[c.world].words; name = c.terr[i] === 1 ? w.lake : c.terr[i] === 2 ? w.crag : c.wire[i] ? 'Power line' : w.plain; };
   if (c.terr[i] !== 1) rows.push(['Land value', grade(c.value[i], ['Very low', 'Low', 'Good', 'High'])], ['Pollution', grade(c.dirt[i], ['Clean', 'Some', 'Dirty', 'Foul'])]); if (c.pop > 0 && z) rows.push(['Crime', grade(c.crime[i], ['Rare', 'Some', 'Common', 'Severe'])]);
   const b = $('lock'), text = c.lock[i] ? 'Unlock, let it grow' : 'Lock at this size'; $('lockrow').hidden = !c.lockable(i); if (b.textContent !== text) b.textContent = text;      // the button stays in place while the card is redrawn, so a press is never lost
@@ -227,7 +228,7 @@ function report() {
 }
 function help() {
   put('help', 'mid', `<h2 id="cardh">How to play</h2><p>Settlers arrive by ship and stay only if the city works. There are no timers to wait on and nothing to buy.</p>
-  <ul><li>Lay a monorail line from the edge of your spaceport.<li>Zone habitat, commerce and industry within 3 tiles of that line. Drag to cover an area.<li>Build a power plant and join it to your zones. Zones pass power to their neighbors, but the monorail does not, so run power lines across it.<li>Let the city grow, and watch the demand bars to see what to zone next.<li>To grow towers, build a heat plant and run heat pipes underground. A pipe warms every plot within ${Sim.HEAT_REACH} tiles on each side, so you do not need one under every plot, and pipes can pass under anything. Buildings without heat still work, but stay small.<li>To keep a building at its size, right-click it, or press Lock on its card. A padlock shows over it. Right-click again to unlock it.<li>Keep industry away from homes. Parks, ${WORLDS[city.world].words.near} and security raise land value, which brings taller buildings.<li>Schools and hospitals serve the whole city. Educated residents turn industry clean and high-tech, which happens over a few years.<li>At 500 residents, Entertainment opens in the building list, with music, games, stadiums, museums and a zoo. Each place needs power and a monorail within 3 tiles.<li>As the city grows it earns rewards, one at each rank: ${REWARDS.map(t => `the ${STRUCTS[t].name.toLowerCase()} at ${num(rankOf(t)[0])} people`).join(', ')}. They are free, and you will find them under Rewards.<li>Many buildings grow a rooftop greenhouse. While powered, each one lowers pollution nearby a little.</ul>
+  <ul><li>Lay a monorail line from the edge of your spaceport.<li>Zone habitat, commerce and industry within 3 tiles of that line. Drag to cover an area.<li>When a line gets crowded, choose Double-decker and drag along it. A second level goes on top and carries twice the riders. While you do this, every line is colored by how crowded it is, from green to red.<li>Build a power plant and join it to your zones. Zones pass power to their neighbors, but the monorail does not, so run power lines across it.<li>Let the city grow, and watch the demand bars to see what to zone next.<li>To grow towers, build a heat plant and run heat pipes underground. A pipe warms every plot within ${Sim.HEAT_REACH} tiles on each side, so you do not need one under every plot, and pipes can pass under anything. Buildings without heat still work, but stay small.<li>To keep a building at its size, right-click it, or press Lock on its card. A padlock shows over it. Right-click again to unlock it.<li>Keep industry away from homes. Parks, ${WORLDS[city.world].words.near} and security raise land value, which brings taller buildings.<li>Schools and hospitals serve the whole city. Educated residents turn industry clean and high-tech, which happens over a few years.<li>At 500 residents, Entertainment opens in the building list, with music, games, stadiums, museums and a zoo. Each place needs power and a monorail within 3 tiles.<li>As the city grows it earns rewards, one at each rank: ${REWARDS.map(t => `the ${STRUCTS[t].name.toLowerCase()} at ${num(rankOf(t)[0])} people`).join(', ')}. They are free, and you will find them under Rewards.<li>Many buildings grow a rooftop greenhouse. While powered, each one lowers pollution nearby a little.</ul>
   <h3>Saving</h3><p>Your city saves itself as you play. The bottom right corner shows the last autosave and where it is kept. Press it for more.</p>
   <h3>Controls</h3><table><tr><td>Move the view<td>Right-drag, arrow keys, or two fingers<tr><td>Zoom<td>Mouse wheel, + and &minus;, or pinch<tr><td>Pause<td>Space<tr><td>Inspect<td>Esc, then click anything<tr><td>Lock or unlock a building<td>Right-click it</table>`);
 }

@@ -185,10 +185,17 @@ Object.assign(Art, {
   kit: { small, large, tech, structs, lot, pad, door, tower, HWIN, WARM, CWIN, COOL, IWIN, C: { LIT, GLASS, ICE, BONE, SLATE, BLUE, DEEP, SKYB, OCHRE, RUST, CORAL, PLATE, DUSK, TEAL, COPPER, STEEL } },
   struct(type, look) { const id = look && structs[type + look] ? type + look : type, [h, f] = structs[id]; return sprite('s' + id, Sim.STRUCTS[type].size, h, f, false, Art.LIVERY[{ frontier: 'orange', cargo: 'tank', passenger: 'azure', turbine: 'red', solar: 'azure', fission: 'slab', methane: 'works', heat: 'orange', orbital: 'azure', fusion: 'teal', security: 'azure', rescue: 'red' }[type] || 'ice'], type === 'security' || type === 'rescue'); },
   zone(z) { return sprite('z' + z, 1, 6, p => { p.flat(.04, .04, .96, .96, ZONE[z] + '55', 0, ZONE[z], 1.2); for (const [u, v] of [[.08, .08], [.92, .08], [.08, .92], [.92, .92]]) { p.line([p.at(u, v), p.at(u, v, 4)], '#fff0d6', .8); p.lamp(u, v, 4, ZONE[z], .8); } }); },
-  wire(mask, over) {       // over: carried across a monorail tube
+  wire(mask, over) {       // over: carried across a monorail tube, 2 for a double-decker
+    if (over > 1) return this.wireOver(mask);
     return sprite('w' + mask + (over ? 'o' : ''), 1, 32, p => {
       const top = p.at(.5, .5, 26); p.truss(.5, .5, over ? 19 : 0, 25, over ? 2 : 3.4, '#5b4650'); for (const z of [20, 24]) p.line([p.at(.38, .62, z), p.at(.62, .38, z)], '#5b4650', 1.3); p.lamp(.5, .5, 27, '#ff5a4d', .6);
       [[.5, 0], [1, .5], [.5, 1], [0, .5]].forEach((e, i) => { if (mask >> i & 1) for (const [o, z] of [[-7, 0], [7, 0], [0, -5]]) { const q = p.at(e[0], e[1], 17), g = p.g; for (const [w, c] of p.dark ? [[2.2, '#7df0e02a'], [.55, '#a9fff2']] : [[.7, '#1f6a66'], [.4, '#6fd8cc']]) { g.beginPath(); g.moveTo(top[0] + o, top[1] + 5 + z); g.quadraticCurveTo((top[0] + q[0]) / 2 + o, (top[1] + q[1]) / 2 + 7 + z, q[0] + o, q[1] + z); g.strokeStyle = c; g.lineWidth = w; g.stroke(); } } });
+    });
+  },
+  wireOver(mask) {        // the mast stands on the upper tube, and the lines stay above it before they drop
+    return sprite('w' + mask + 'oo', 1, 58, p => {
+      const top = p.at(.5, .5, 47); p.truss(.5, .5, 38, 46, 2, '#5b4650'); for (const z of [41, 45]) p.line([p.at(.38, .62, z), p.at(.62, .38, z)], '#5b4650', 1.3); p.lamp(.5, .5, 48, '#ff5a4d', .6);
+      [[.5, 0], [1, .5], [.5, 1], [0, .5]].forEach((e, i) => { if (mask >> i & 1) for (const [o, z] of [[-7, 0], [7, 0], [0, -5]]) { const q = p.at(e[0], e[1], 17), g = p.g; for (const [w, c] of p.dark ? [[2.2, '#7df0e02a'], [.55, '#a9fff2']] : [[.7, '#1f6a66'], [.4, '#6fd8cc']]) { g.beginPath(); g.moveTo(top[0] + o, top[1] + 5 + z); g.quadraticCurveTo(q[0] * .85 + o, top[1] + (q[1] - top[1]) * .3 + z, q[0] + o, q[1] + z); g.strokeStyle = c; g.lineWidth = w; g.stroke(); } } });
     });
   },
   /* ice peaks: size 0 to 2 grows toward the middle of a range */
