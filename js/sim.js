@@ -56,6 +56,11 @@ const STRUCTS = {
   soccer:     { name: 'Soccer stadium', group: 'fun', size: 4, cost: 7600, upkeep: 180, uses: 2.5, fun: 3900 },
   basketball: { name: 'Basketball arena', group: 'fun', size: 3, cost: 5000, upkeep: 120, uses: 2, fun: 2700 },
   kickball:   { name: 'Kickball field', group: 'fun', size: 3, cost: 2600, upkeep: 60, uses: .8, fun: 1300, green: .3 },
+  /* rewards: one of each, free, once the city reaches that rank in RANKS. pride is what it adds to approval, and homes how many people live inside */
+  mansion:    { name: "Governor's mansion", group: 'reward', rank: 2, size: 2, cost: 0, upkeep: 0, uses: 1, green: 1.3, pride: 3 },
+  statue:     { name: 'Settler statue', group: 'reward', rank: 3, size: 2, cost: 0, upkeep: 0, green: 1.9, pride: 4 },
+  elevator:   { name: 'Space elevator', group: 'port', rank: 4, size: 3, cost: 0, upkeep: 0, settlers: 400, freight: 1500, dirt: 0, uses: 8 },
+  arcology:   { name: 'Giant arcology', group: 'reward', rank: 5, size: 4, cost: 0, upkeep: 0, uses: 24, homes: 8000 },
 };
 /* The worlds a city can stand on. The rules are the same everywhere except for what is listed here: which plants cannot
    be built, how much a solar farm gives, and what the ground is called. The tile kinds stay PLAIN, LAKE and CRAG on every
@@ -70,8 +75,11 @@ const HEAT_REACH = 4;      // how many tiles a heat pipe warms on each side, cor
 const PRICE = { road: 10, bridge: 60, wire: 5, wireLake: 25, pipe: 4, pipeLake: 20, zone: 10, crag: 25, clear: 3 };
 const LOAN = { amount: 10000, monthly: 500, months: 24, max: 3 };
 const RANKS = [[0, 'Outpost'], [500, 'Settlement'], [2000, 'Town'], [8000, 'City'], [25000, 'Capital'], [60000, 'Metropolis']];
+const REWARDS = Object.keys(STRUCTS).filter(t => STRUCTS[t].rank);
+const ARCOLOGY_TAX = 12;      // people move out of an arcology when the habitat tax is above this
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+const listed = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const at = (x, y) => y * N + x;
 const inside = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
@@ -226,6 +234,8 @@ class City {
   /* ---- building ---- */
   hasPort() { return this.structs.some(s => s && STRUCTS[s.type].group === 'port'); }
   funOpen() { return this.rank > 0 || this.pop >= FUN_FROM; }      // once open, it stays open
+  /* 'later' before the city reaches its rank, 'built' while it stands, and otherwise 'ready' */
+  reward(type) { return this.rank < STRUCTS[type].rank ? 'later' : this.structs.some(s => s && s.type === type) ? 'built' : 'ready'; }
   empty(i) { return !this.road[i] && !this.st[i] && !this.lvl[i]; }
 
   /* Works out what a tool would do from one tile to another, and the price. Changes nothing. */
@@ -236,6 +246,7 @@ class City {
     if (S && !this.has(tool)) return no(`Not available on ${WORLDS[this.world].on}`);
     if (!this.hasPort() && (!S || S.group !== 'port')) return no('Build a spaceport first');
     if (S && S.group === 'fun' && !this.funOpen()) return no(`Opens at ${FUN_FROM} residents`);
+    if (S && S.rank && this.reward(tool) !== 'ready') return no(this.reward(tool) === 'built' ? 'The city already has one' : `Earned at ${RANKS[S.rank][0].toLocaleString('en-US')} residents`);
     if (S) {
       p.x = x0; p.y = y0; p.size = S.size; p.cost = S.cost;
       for (let y = y0; y < y0 + S.size; y++) for (let x = x0; x < x0 + S.size; x++) {
@@ -243,7 +254,7 @@ class City {
         const i = at(x, y); p.tiles.push(i);
         if (this.terr[i] === LAKE) no(WORLDS[this.world].words.block);
         else if (!this.empty(i)) no('Something is in the way');
-        else if (this.terr[i] === CRAG) p.cost += PRICE.crag;
+        else if (this.terr[i] === CRAG && !S.rank) p.cost += PRICE.crag;
       }
     } else if (tool === 'road' || tool === 'wire' || tool === 'pipe') {
       const path = [], dx = Math.sign(x1 - x0), dy = Math.sign(y1 - y0);
@@ -282,7 +293,7 @@ class City {
       if (!p.tiles.length) no(z ? 'Nothing to zone here' : tool === 'unpipe' ? 'No pipes here' : 'Nothing to clear here');
     }
     if (p.ok && tool === 'clear' && this.lastPortIn(p.tiles)) no('This is your only spaceport');
-    if (p.ok && p.cost > this.funds) no('Not enough credits');
+    if (p.ok && p.cost > Math.max(0, this.funds)) no('Not enough credits');
     return p;
   }
   lastPortIn(tiles) {
@@ -310,7 +321,7 @@ class City {
   }
   wipe(i) {
     if (this.st[i]) {
-      const k = this.st[i]; this.structs[k - 1] = null;
+      const k = this.st[i]; this.moved.out += this.structs[k - 1].people || 0; this.structs[k - 1] = null;
       for (let j = 0; j < NN; j++) if (this.st[j] === k) this.st[j] = 0;
     }
     if (this.anc[i]) this.split(i);
@@ -330,12 +341,14 @@ class City {
   refresh() { this.count(); this.findRoads(); this.sharePower(); this.shareHeat(); this.crowds(); this.traffic(); this.surroundings(); this.findDemand(); }
 
   count() {
-    let pop = 0, com = 0, ind = 0, built = 0;
+    let pop = 0, com = 0, ind = 0, built = 0, arco = 0;
+    for (const s of this.structs) if (s && s.people) arco += s.people;
     for (let i = 0; i < NN; i++) if (this.lvl[i]) {
       const n = HOLDS[this.zone[i]][this.lvl[i]]; built++;
       if (this.zone[i] === HAB) pop += n; else if (this.zone[i] === COM) com += n; else ind += n;
     }
-    this.pop = pop; this.jobsC = com; this.jobsI = ind; this.built = built;
+    this.arco = arco; this.pop = pop + arco;      // arcology residents work inside it, so they need no jobs in the city
+    this.jobsC = com; this.jobsI = ind; this.built = built;
     this.workers = pop * .6;
     this.unemployment = this.workers ? clamp(1 - (com + ind) / this.workers, 0, 1) : 0;
   }
@@ -432,13 +445,22 @@ class City {
     for (let i = 0; i < NN; i++) if (this.lvl[i] > 3 && !on[i]) this.cold++;
   }
 
+  /* An arcology takes in waiting settlers while it has power and a monorail. Without those, or under a heavy tax, they leave. */
+  settleIn() {
+    for (const s of this.structs) if (s && STRUCTS[s.type].homes) {
+      const have = s.people || 0, shut = !s.on || !(s.road >= 0);
+      if (shut || this.tax[HAB] > ARCOLOGY_TAX) { const n = Math.min(have, Math.ceil(have * (shut ? .04 : .01))); s.people = have - n; this.moved.out += n; continue; }
+      const n = Math.min(STRUCTS[s.type].homes - have, 160, Math.floor(this.waiting * .3)); s.people = have + n; this.waiting -= n; this.moved.in += n;
+    }
+  }
+
   /* Venues need power and a monorail within three tiles. More of the same kind draws smaller crowds, so variety pays. */
   crowds() {
     const seen = {}; this.funFor = 0; this.visitors = 0;
-    for (const s of this.structs) if (s && STRUCTS[s.type].fun) {
+    for (const s of this.structs) if (s && (STRUCTS[s.type].fun || STRUCTS[s.type].homes)) {
       const S = STRUCTS[s.type]; s.road = -1; s.crowd = 0;
       for (let y = 0; y < S.size && s.road < 0; y++) for (let x = 0; x < S.size && s.road < 0; x++) s.road = this.access[at(s.x + x, s.y + y)];
-      if (!s.on || s.road < 0) continue;
+      if (!S.fun || !s.on || s.road < 0) continue;
       const n = seen[s.type] = (seen[s.type] || 0) + 1; s.crowd = S.fun / (1 + (n - 1) * .35); this.funFor += s.crowd;
     }
     const fill = this.funFor ? Math.min(1, this.pop / this.funFor) : 0;
@@ -461,7 +483,7 @@ class City {
         walk(a, this.toPort, n * .08);
       } else walk(a, this.toPort, n * (this.zone[i] === IND ? .2 : .1));
     }
-    for (const s of this.structs) if (s && s.crowd) walk(s.road, this.toPort, s.crowd * .04);
+    for (const s of this.structs) if (s && s.crowd) walk(s.road, this.toPort, s.crowd * .04); else if (s && s.people && s.road >= 0) walk(s.road, this.toPort, s.people * .03);
     const wear = .6 + .4 * this.fund.road / 100;
     this.jam = new Float32Array(NN); let sum = 0, cnt = 0;
     for (let i = 0; i < NN; i++) if (this.road[i]) { this.jam[i] = clamp(load[i] / (9 * wear), 0, 100); if (load[i]) { sum += this.jam[i]; cnt++; } }
@@ -514,20 +536,20 @@ class City {
     }
     this.portSettlers = settlers;
     const tax = z => this.tax[z] > 7 ? -(this.tax[z] - 7) * .09 : (7 - this.tax[z]) * .04;
-    const P = this.pop, jobs = this.jobsC + this.jobsI;
+    const P = this.pop, own = P - this.arco, jobs = this.jobsC + this.jobsI;
     const pull = (want, have, z) => settlers ? clamp(clamp((want - have) / Math.max(120, want * .15), -1, 1) + tax(z) + this.boom * .28, -1, 1) : 0;
     const exports = clamp(freight / (this.jobsI + 100), 0, 1);
-    this.demand = [0, pull(jobs / .6 * (1.06 + .05 * this.joy) + 120, P, HAB), pull(P * .24 + tour + this.visitors * .02, this.jobsC, COM), pull(P * .33 * (1 + .25 * exports) + 60, this.jobsI, IND)];
+    this.demand = [0, pull(jobs / .6 * (1.06 + .05 * this.joy) + 120, own, HAB), pull(P * .24 + tour + this.visitors * .02, this.jobsC, COM), pull(own * .33 * (1 + .25 * exports) + 60, this.jobsI, IND)];
     let bad = this.mean.dirt * .35 + this.mean.crime * .4 + Math.max(0, this.jamMean - 25) * .3 + this.unemployment * 60 + Math.max(0, this.tax[HAB] - 7) * 5;
     if (this.built) bad += 60 * this.dark / this.built + 14 * this.cold / this.built;      // towers without heat are unpleasant to live in
-    this.approval = clamp(Math.round(92 - bad + Math.min(8, this.mean.value * .1) + 7 * this.joy), 0, 100);
+    this.approval = clamp(Math.round(92 - bad + Math.min(8, this.mean.value * .1) + 7 * this.joy + this.structs.reduce((n, s) => n + (s && s.on && STRUCTS[s.type].pride || 0), 0)), 0, 100);
   }
 
   /* ---- time ---- */
   step() {
     if (!this.hasPort()) return;
     this.tick++;
-    this.grow();
+    this.grow(); this.settleIn();
     if (this.tick % TICKS_PER_MONTH === 0) this.month();
     else { this.count(); this.sharePower(); this.shareHeat(); this.crowds(); this.findDemand(); }
   }
@@ -576,15 +598,16 @@ class City {
       const z = this.zone[i];
       inc[z] += HOLDS[z][this.lvl[i]] * (.5 + this.value[i] / 100) * this.tax[z] / 100 * 4.4;
     }
+    for (const s of this.structs) if (s && s.people) inc[HAB] += s.people * (.5 + this.value[at(s.x, s.y)] / 100) * this.tax[HAB] / 100 * 4.4;
     const L = { hab: inc[HAB], com: inc[COM], ind: inc[IND], road: 0, port: 0, power: 0, heat: 0, security: 0, rescue: 0, dome: 0, venues: 0, tickets: Math.round(this.visitors * TICKET), admin: 0, loan: 0 };
     let r = 0; for (let i = 0; i < NN; i++) if (this.road[i]) r += this.terr[i] === LAKE ? 1.6 : .4;
     L.road = r * this.fund.road / 100;
     for (const s of this.structs) if (s) {
       const S = STRUCTS[s.type];
       if (S.group === 'port') L.port += S.upkeep; else if (S.group === 'power') L.power += S.upkeep; else if (S.group === 'heat') L.heat += S.upkeep;
-      else if (S.group === 'park') L.dome += S.upkeep; else if (S.fun) L.venues += S.upkeep; else L[s.type] += S.upkeep * this.fund[s.type] / 100;
+      else if (S.group === 'park') L.dome += S.upkeep; else if (S.fun) L.venues += S.upkeep; else if (S.group !== 'reward') L[s.type] += S.upkeep * this.fund[s.type] / 100;
     }
-    L.admin = this.pop * .07 * (1 + this.pop / 20000);      // water and air for everyone
+    const own = this.pop - this.arco; L.admin = own * .07 * (1 + own / 20000);      // water and air for everyone but an arcology, which makes its own
     L.loan = this.loans.length * LOAN.monthly;
     for (const k in L) L[k] = Math.round(L[k]);
     L.income = L.hab + L.com + L.ind + L.tickets;
@@ -620,6 +643,9 @@ class City {
     let r = 0; RANKS.forEach(([n], k) => { if (this.pop >= n) r = k; });
     if (r > this.rank) { this.rank = r; this.say(`${this.name} is now a ${RANKS[r][1].toLowerCase()} of ${this.pop.toLocaleString('en-US')} people.`, 'good'); }
     if (!open && this.rank > 0) this.say('Residents want something to do. Arcades, stadiums, a zoo and more are now under Entertainment.', 'good');
+    // what the city has earned and not been told about, which for an older city can be several at once
+    const earned = REWARDS.filter(t => this.reward(t) === 'ready' && this.told['reward-' + t] === undefined);
+    if (earned.length) { for (const t of earned) this.told['reward-' + t] = this.tick / TICKS_PER_MONTH; this.earned = earned; this.say(`${this.name}, ${/^[AO]/.test(RANKS[this.rank][1]) ? 'an' : 'a'} ${RANKS[this.rank][1].toLowerCase()} of ${this.pop.toLocaleString('en-US')} people, has earned ${listed(earned.map(t => 'the ' + STRUCTS[t].name.toLowerCase()))}. Place ${earned.length > 1 ? 'them' : 'it'} free, under Rewards.`, 'good'); return; }
     const c = this.advice()[0]; if (c) this.tell(c.id, c.text, 10, c.i);
   }
   breach() {
@@ -668,6 +694,8 @@ class City {
       if (this.mean.value < 30 && this.pop > 800) add('value', 35, 'Land value is low, so buildings stay small. Parks and ' + WORLDS[this.world].words.near + ' raise it.');
       const shut = this.structs.find(s => s && STRUCTS[s.type].fun && (!s.on || s.road < 0));
       if (shut) add('shut', 41, `The ${STRUCTS[shut.type].name.toLowerCase()} is closed. It needs ${shut.on ? 'a monorail to the spaceport within 3 tiles' : 'power'}.`, at(shut.x, shut.y));
+      const lone = this.structs.find(s => s && STRUCTS[s.type].homes && (!s.on || s.road < 0));
+      if (lone) add('arcology', 57, `The ${STRUCTS[lone.type].name.toLowerCase()} cannot take people in. It needs ${lone.on ? 'a monorail to the spaceport within 3 tiles' : 'power'}.`, at(lone.x, lone.y));
       if (this.pop > 1200 && this.joy < .35) add('fun', 34, 'Residents are bored. Build them more places to go under Entertainment.');
     }
     return out.sort((a, b) => b.w - a.w);
@@ -683,7 +711,7 @@ class City {
   save() {
     const o = { v: SAVE_VERSION, world: this.world };
     for (const k of ['seed', 'rng', 'name', 'funds', 'tick', 'tax', 'fund', 'loans', 'waiting', 'history', 'log', 'told', 'rank', 'last', 'moved', 'boom', 'trend']) o[k] = this[k];
-    o.structs = this.structs.map(s => s && { type: s.type, x: s.x, y: s.y });
+    o.structs = this.structs.map(s => s && { type: s.type, x: s.x, y: s.y, ...(s.people && { people: s.people }) });
     for (const k of ['terr', 'zone', 'lvl', 'road', 'wire', 'anc', 'st']) o[k] = pack(this[k]);
     o.pipe = pack(this.pipe); o.value = pack(this.value);   // crime depends on last month's land value
     return JSON.parse(JSON.stringify(o));
@@ -722,6 +750,6 @@ class City {
   }
 }
 
-root.Sim = { City, N, NN, STRUCTS, WORLDS, PRICE, HEAT_REACH, LOAN, RANKS, HOLDS, HAB, COM, IND, PLAIN, LAKE, CRAG, at, inside, SIDES, pick, mix, edge, FUN_FROM, TICKET, DESIGNS, TICKS_PER_MONTH };
+root.Sim = { City, N, NN, STRUCTS, WORLDS, PRICE, HEAT_REACH, LOAN, RANKS, REWARDS, ARCOLOGY_TAX, HOLDS, HAB, COM, IND, PLAIN, LAKE, CRAG, at, inside, SIDES, pick, mix, edge, FUN_FROM, TICKET, DESIGNS, TICKS_PER_MONTH };
 if (typeof module !== 'undefined') module.exports = root.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

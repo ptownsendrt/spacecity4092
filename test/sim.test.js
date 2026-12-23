@@ -84,3 +84,25 @@ test('the Moon and Europa have room to build and can support a city from every s
 test('a save remembers its world, and saves from before worlds open on Titan', () => {
   for (const w of ['moon', 'europa']) { const c = play(9, 'frontier', 3, { world: w }).c, d = City.load(JSON.parse(JSON.stringify(c.save()))); assert.equal(d.world, w); assert.equal(c.save().v, 4); run(c, 12); run(d, 12); assert.deepEqual(d.save(), c.save()); assert.throws(() => City.load({ ...c.save(), world: 'mars' })); }
   const t = JSON.parse(require('node:fs').readFileSync(__dirname + '/old-96.json')).titan; assert.equal('world' in t, false); assert.equal(City.load(t).world, 'titan'); assert.throws(() => City.load({ ...t, v: 5 })); });
+
+/* a starter city that has been told it is of a given size */
+const ranked = (rank, world) => { const c = starter(); if (world) c.world = world; run(c, 12); c.rank = rank; c.funds = 1e5; return c; };
+test('each rank from town up earns one reward, free, one of each, on every world', () => {
+  assert.deepEqual(S.REWARDS.map(t => S.STRUCTS[t].rank), [2, 3, 4, 5]);
+  for (const world of ['titan', 'moon', 'europa']) { const c = ranked(1, world); c.funds = -50; let y = 40;
+    for (const t of S.REWARDS) { const n = S.STRUCTS[t].rank; assert.equal(c.reward(t), 'later'); assert.match(c.plan(t, 60, y).why, /Earned at [\d,]+ residents/); c.rank = n; c.terr[at(60, y)] = S.CRAG;
+      const p = c.plan(t, 60, y); assert.ok(p.ok, p.why); assert.equal(p.cost, 0); assert.ok(c.build(p)); assert.equal(c.funds, -50); assert.equal(c.reward(t), 'built'); assert.match(c.plan(t, 70, y).why, /already/); y += 6; }
+    put(Object.assign(c, { funds: 100 }), 'clear', 60, 40); assert.equal(c.reward('mansion'), 'ready'); const L = c.budget(); assert.ok(Object.values(L).every(Number.isFinite)); } });
+test('a city saved before there were rewards is told once about all it has earned', () => {
+  const o = JSON.parse(require('node:fs').readFileSync(__dirname + '/old-96.json')).titan, c = City.load(o), said = c => c.log.filter(e => /has earned/.test(e.text)); assert.equal(c.rank, 3); assert.equal(c.reward('statue'), 'ready'); assert.equal(c.reward('elevator'), 'later');
+  run(c, 1); assert.equal(said(c).length, 1); assert.match(said(c)[0].text, /the governor's mansion and the settler statue/); assert.deepEqual(c.earned, ['mansion', 'statue']); c.log = []; run(c, 3); const d = City.load(c.save()); run(d, 3); assert.equal(said(d).length, 0); });
+test('the mansion and the statue lift approval and land value', () => {
+  const c = ranked(3); c.tax = [0, 12, 7, 7]; c.findDemand(); const was = c.approval, v = c.value[at(27, 27)]; put(c, 'statue', 26, 25); assert.equal(c.approval >= was + 4, true, was + ' -> ' + c.approval); assert.ok(c.value[at(27, 27)] > v + 5);
+  for (let i = 0; i < 20; i++) c.refresh(); const b = c.approval; put(c, 'mansion', 60, 60); assert.equal(c.approval, b); put(c, 'clear', 60, 60); put(c, 'mansion', 24, 25); assert.ok(c.approval >= b + 3); });
+test('the space elevator lands settlers and cannot be the port that is cleared last', () => {
+  const c = ranked(4), was = c.portSettlers; put(c, 'elevator', 24, 25); assert.equal(c.portSettlers - was, 400); put(c, 'clear', 20, 20); assert.equal(c.plan('clear', 24, 25).ok, false); });
+test('an arcology fills with people who need no outside jobs, and empties without power', () => {
+  const c = ranked(5), work = c.workers; put(c, 'arcology', 24, 17); const s = c.structs.find(e => e && e.type === 'arcology'); assert.equal(s.on, false); assert.ok(c.advice().some(a => a.id === 'arcology')); c.waiting = 1e5; c.settleIn(); assert.equal(s.people || 0, 0);
+  put(c, 'wire', 24, 21); put(c, 'fusion', 50, 40); put(c, 'wire', 42, 27, 50, 40); assert.ok(s.on && s.road >= 0); const admin = c.budget().admin, tax = c.budget().hab; for (let i = 0; i < 60; i++) { c.waiting = 1e5; c.settleIn(); } c.count(); assert.equal(s.people, 8000); assert.equal(c.arco, 8000); assert.ok(c.pop > 8000); assert.equal(c.workers, work); assert.ok(c.budget().hab > tax && c.budget().admin <= admin + 1);
+  c.refresh(); const d = City.load(JSON.parse(JSON.stringify(c.save()))); assert.equal(d.pop, c.pop); run(c, 6); run(d, 6); assert.deepEqual(d.save(), c.save());
+  c.tax[1] = 13; const full = s.people; c.settleIn(); assert.ok(s.people < full); c.tax[1] = 7; put(c, 'clear', 24, 21); const lit = s.people; run(c, 12); assert.ok(s.people < lit / 3, s.people + ' of ' + lit); const left = s.people, pop = c.pop; c.wipe(at(24, 17)); c.count(); assert.equal(c.pop, pop - left); });

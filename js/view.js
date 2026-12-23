@@ -10,7 +10,7 @@ const LAYERS = {      // name, value from 0 to 1, colours from low to high
   traffic: ['Traffic', (c, i) => c.road[i] ? .15 + c.jam[i] / 70 : -1, ['#58c79b', '#f2c63c', '#d92f2f']],
   power: ['Power', (c, i) => c.zone[i] || c.st[i] || c.wire[i] ? (c.powered[i] ? 0 : 1) : -1, ['#7df0e0', '#7df0e0', '#d92f2f']],
   heat: ['Underground heat', (c, i) => c.zone[i] || c.st[i] && STRUCTS[c.structs[c.st[i] - 1].type].heat ? (c.heated[i] || c.st[i] ? 1 : 0) : -1, ['#3f78d8', '#8a6aa8', '#ff8f2e']],
-  access: ['Monorail access', (c, i) => c.road[i] ? (c.toPort.dist[i] < 0 ? 1 : 0) : c.zone[i] ? (c.access[i] < 0 ? 1 : .35) : c.st[i] && STRUCTS[c.structs[c.st[i] - 1].type].fun ? (c.structs[c.st[i] - 1].road < 0 ? 1 : .35) : -1, ['#58c79b', '#d9e08a', '#d92f2f']],
+  access: ['Monorail access', (c, i) => c.road[i] ? (c.toPort.dist[i] < 0 ? 1 : 0) : c.zone[i] ? (c.access[i] < 0 ? 1 : .35) : c.st[i] && (STRUCTS[c.structs[c.st[i] - 1].type].fun || STRUCTS[c.structs[c.st[i] - 1].type].homes) ? (c.structs[c.st[i] - 1].road < 0 ? 1 : .35) : -1, ['#58c79b', '#d9e08a', '#d92f2f']],
 };
 const pick = Sim.pick;      // which design stands on a plot
 const mixer = {};
@@ -106,6 +106,7 @@ class View {
       const corner = !c.anc[i] && !q || (c.anc[i] && i === c.anc[i] + N) || (q && !c.structs[q - 1].on && i === at(c.structs[q - 1].x + STRUCTS[c.structs[q - 1].type].size - 1, c.structs[q - 1].y + STRUCTS[c.structs[q - 1].type].size - 1));
       if (blink && !L && corner && ((c.lvl[i] && !c.powered[i]) || (c.zone[i] && !c.lvl[i] && !c.powered[i] && (x + y) % 2 === 0) || (q && !c.structs[q - 1].on))) this.bolt(...P(x + .5, y + .5, c.lvl[i] ? 24 : 6), k);
     }
+    if (!L) for (const e of c.structs) if (e && e.type === 'elevator') this.tether(e, clock, k, P);
     if (this.layer === 'heat') this.pipes(seen, k, P, clock);
     if (this.pick >= 0) { const e = c.st[this.pick] && c.structs[c.st[this.pick] - 1], a = c.anc[this.pick]; const [x, y, n] = e ? [e.x, e.y, STRUCTS[e.type].size] : a ? [(a - 1) % N, (a - 1) / N | 0, 2] : [this.pick % N, this.pick / N | 0, 1]; this.tilePath(x, y, n); g.strokeStyle = '#fff6e0'; g.lineWidth = 2.5 * d; g.stroke(); }
     if (!L) { this.cars(t, k, P); }
@@ -193,6 +194,16 @@ class View {
     for (let i = 1; i < 10; i++) column(w * .3 * i, a * .26);      // many thin layers, so the edge is soft
     if (!this.still) for (let i = 0; i < 3; i++) { const s = (t * .45 + i / 3) % 1; g.fillStyle = col(a * s * 1.5); g.beginPath(); g.ellipse(x, y - tall * (1 - s), w * .75, w * .3, 0, 0, 7); g.fill(); }
     const f = g.createRadialGradient(x, y, 0, x, y, 20 * k); f.addColorStop(0, col(a * 1.4)); f.addColorStop(1, col(0)); g.fillStyle = f; g.fillRect(x - 20 * k, y - 20 * k, 40 * k, 40 * k);
+  }
+  /* the cable of the space elevator, fading into the sky, with cars climbing and coming down while it has power */
+  tether(e, t, k, P) {
+    const g = this.g, [x, y] = P(e.x + 1.5, e.y + 1.5, 172), tall = 1500 * k; if (x < -40 * k || x > this.cv.width + 40 * k || y < 0) return;
+    const night = this.dark > .5, fade = (c, a) => { const f = g.createLinearGradient(0, y - tall, 0, y); f.addColorStop(0, `rgba(${c},0)`); f.addColorStop(.5, `rgba(${c},${a * .7})`); f.addColorStop(1, `rgba(${c},${a})`); return f; };
+    for (const d of [-3.2, 3.2]) { g.fillStyle = fade('42,45,53', .85); g.fillRect(x + (d - .9) * k, y - tall, 1.8 * k, tall); g.fillStyle = fade(night ? '125,240,224' : '244,246,248', .95); g.fillRect(x + (d - .7) * k, y - tall, Math.max(.6, .8 * k), tall); }
+    if (!e.on || this.still) return;
+    for (let i = 0; i < 8; i++) { const s = (t * .03 + i / 8) % 1, up = i % 2, h = (up ? s : 1 - s) * tall * .8, X = x + (up ? 3.2 : -3.2) * k, Y = y - h, a = Math.min(1, s * 14, (1 - s) * 5) * (1 - h / tall * .6); g.globalAlpha = a;
+      g.fillStyle = '#2a2d35'; g.beginPath(); g.roundRect(X - 4 * k, Y - 8 * k, 8 * k, 14 * k, 3 * k); g.fill(); g.fillStyle = night ? '#ffe9b4' : up ? '#fb7d16' : '#f4f6f8'; g.beginPath(); g.roundRect(X - 3.2 * k, Y - 7.2 * k, 6.4 * k, 12.4 * k, 2.6 * k); g.fill(); g.fillStyle = night ? '#7df0e0' : '#2f9bd8'; g.fillRect(X - 3.2 * k, Y - 3.4 * k, 6.4 * k, 3 * k); }
+    g.globalAlpha = 1;
   }
   bolt(x, y, k) { const g = this.g, s = Math.max(.7, Math.min(1.6, k)) * 1.1; g.beginPath(); [[2, -10], [-5, 1], [-1, 1], [-2, 9], [5, -3], [1, -3]].forEach((p, i) => i ? g.lineTo(x + p[0] * s, y + p[1] * s) : g.moveTo(x + p[0] * s, y + p[1] * s)); g.closePath(); g.lineWidth = 3 * s; g.strokeStyle = '#3a1420'; g.stroke(); g.fillStyle = '#ffe14d'; g.fill(); }
 
