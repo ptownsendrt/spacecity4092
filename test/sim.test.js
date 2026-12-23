@@ -124,3 +124,16 @@ test('an arcology fills with people who need no outside jobs, and empties withou
   put(c, 'wire', 24, 21); put(c, 'fusion', 50, 40); put(c, 'wire', 42, 27, 50, 40); assert.ok(s.on && s.road >= 0); const admin = c.budget().admin, tax = c.budget().hab; for (let i = 0; i < 60; i++) { c.waiting = 1e5; c.settleIn(); } c.count(); assert.equal(s.people, 8000); assert.equal(c.arco, 8000); assert.ok(c.pop > 8000); assert.equal(c.workers, work); assert.ok(c.budget().hab > tax && c.budget().admin <= admin + 1);
   c.refresh(); const d = City.load(JSON.parse(JSON.stringify(c.save()))); assert.equal(d.pop, c.pop); run(c, 6); run(d, 6); assert.deepEqual(d.save(), c.save());
   c.tax[1] = 13; const full = s.people; c.settleIn(); assert.ok(s.people < full); c.tax[1] = 7; put(c, 'clear', 24, 21); const lit = s.people; run(c, 12); assert.ok(s.people < lit / 3, s.people + ' of ' + lit); const left = s.people, pop = c.pop; c.wipe(at(24, 17)); c.count(); assert.equal(c.pop, pop - left); });
+
+test('a locked building keeps its size while the rest of the city grows, and grows again once unlocked', () => {
+  const { c } = play(5, 'passenger', 4), low = [], open = []; for (let i = 0; i < NN; i++) if (c.lvl[i] && !c.anc[i]) (i % 2 ? low : open).push([i, c.lvl[i]]);
+  for (const [i] of low) assert.equal(c.toggleLock(i), true); assert.ok(low.length > 20); c.funds = 1e6; run(c, 60);
+  for (const [i, l] of low) { assert.ok(c.lvl[i] <= l, l + ' -> ' + c.lvl[i]); assert.equal(c.anc[i], 0); } assert.ok(open.some(([i, l]) => c.lvl[i] > l));
+  const d = City.load(JSON.parse(JSON.stringify(c.save()))); assert.deepEqual(d.lock, c.lock); for (const [i] of low) if (d.lock[i]) assert.equal(d.toggleLock(i), false); assert.ok(!d.lock.some(Boolean)); run(d, 60); assert.ok(low.some(([i, l]) => d.lvl[i] > l)); });
+test('a lock holds a whole tower, survives a decline, and goes when the plot is cleared', () => {
+  const { c } = play(5, 'passenger', 8), i = c.lvl.findIndex((l, i) => l === 4 && c.anc[i] === i + 1), B = c.block(i); c.toggleLock(B[3]); assert.ok(B.every(j => c.lock[j] === 4));
+  c.raise = () => assert.fail('grew'); c.grow.call(Object.assign(Object.create(c), { rand: () => 0, zone: c.zone.map((z, j) => B.includes(j) ? z : 0), value: c.value.map(() => 100), demand: [0, 1, 1, 1], raise: c.raise })); delete c.raise;
+  c.shrink(i); assert.ok(B.every(j => c.lvl[j] === 3 && !c.anc[j] && c.lock[j] === 4)); c.waiting = 1e4; c.heated.fill(1); c.raise(i); assert.ok(B.every(j => c.lvl[j] === 4 && c.lock[j] === 4 && c.anc[j] === i + 1));
+  c.wipe(i); assert.equal(c.lock[i], 0); assert.equal(c.lock[B[1]], 4); assert.equal(c.lockable(i), false); });
+test('a city saved before there were locks opens with none, and plays on the same', () => {
+  const c = play(5, 'passenger', 4).c, o = c.save(); delete o.lock; const d = City.load(o); assert.ok(!d.lock.some(Boolean)); run(c, 12); run(d, 12); assert.deepEqual(d.save(), c.save()); });

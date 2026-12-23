@@ -170,6 +170,7 @@ class City {
     this.pipe = new Uint8Array(NN);      // heat pipes, underground, so they can pass below anything
     this.anc = new Int16Array(NN);       // 1 + index of the top corner of a merged 2x2 building
     this.st = new Int16Array(NN);        // 1 + index into structs
+    this.lock = new Uint8Array(NN);      // the largest level a locked plot may reach, or 0 when it is not locked
     this.structs = [];
     this.waiting = 0;                    // settlers landed or in orbit with no home yet
     this.history = []; this.log = []; this.told = {}; this.rank = 0;
@@ -320,14 +321,14 @@ class City {
     if (STRUCTS[p.tool]) {
       let k = this.structs.indexOf(null); if (k < 0) k = this.structs.length;
       this.structs[k] = { type: p.tool, x: p.x, y: p.y, ...(p.look && { look: p.look }) };
-      for (const i of p.tiles) { this.st[i] = k + 1; this.zone[i] = 0; this.wire[i] = 0; this.terr[i] = PLAIN; }
+      for (const i of p.tiles) { this.st[i] = k + 1; this.zone[i] = this.lock[i] = 0; this.wire[i] = 0; this.terr[i] = PLAIN; }
     } else for (const i of p.tiles) {
       if (p.tool === 'clear') { this.wipe(i); continue; }
       if (p.tool === 'pipe' || p.tool === 'unpipe') { this.pipe[i] = p.tool === 'pipe' ? 1 : 0; continue; }
       if (this.terr[i] === CRAG) this.terr[i] = PLAIN;
-      if (p.tool === 'road') { this.road[i] = 1; this.zone[i] = 0; }
+      if (p.tool === 'road') { this.road[i] = 1; this.zone[i] = this.lock[i] = 0; }
       else if (p.tool === 'wire') this.wire[i] = 1;
-      else { this.zone[i] = { hab: HAB, com: COM, ind: IND }[p.tool]; this.wire[i] = 0; }
+      else { this.zone[i] = { hab: HAB, com: COM, ind: IND }[p.tool]; this.wire[i] = this.lock[i] = 0; }
     }
     this.refresh();
     return true;
@@ -339,8 +340,15 @@ class City {
     }
     if (this.anc[i]) this.split(i);
     if (this.zone[i] === HAB) this.moved.out += HOLDS[HAB][this.lvl[i]];
-    this.zone[i] = this.lvl[i] = this.road[i] = this.wire[i] = 0;
+    this.zone[i] = this.lvl[i] = this.road[i] = this.wire[i] = this.lock[i] = 0;
     if (this.terr[i] === CRAG) this.terr[i] = PLAIN;
+  }
+  /* A locked building never grows past the size it had when it was locked, and is never merged into a tower. It can still
+     lose residents and shrink, or be lost to a breach, and then grows back to its locked size and no further. */
+  lockable(i) { return this.lvl[i] > 0 || this.lock[i] > 0; }
+  toggleLock(i) {      // returns whether the building is locked now
+    const to = this.lock[i] ? 0 : this.lvl[i]; for (const j of this.anc[i] ? this.block(this.anc[i] - 1) : [i]) this.lock[j] = to;
+    return to > 0;
   }
   block(anchor) { return [anchor, anchor + 1, anchor + N, anchor + N + 1]; }
   split(i) {
@@ -603,7 +611,7 @@ class City {
       if (z === HAB) s += (v - 32) / 110 - this.dirt[i] / 110 - Math.max(0, this.commute[i] - 14) / 60;
       else if (z === COM) s += (v - 34) / 110 - this.dirt[i] / 220;
       else s += .06;
-      if (s > .06 + this.rand() * .35 && L < 5 && v >= VALUE_NEEDED[z][L + 1] && (L < 3 || this.heated[i])) this.raise(i);
+      if (s > .06 + this.rand() * .35 && L < 5 && v >= VALUE_NEEDED[z][L + 1] && (L < 3 || this.heated[i]) && (!this.lock[i] || L < this.lock[i])) this.raise(i);
       else if (L && (s < -.2 - this.rand() * .35 || v < VALUE_NEEDED[z][L] - 12)) this.shrink(i);
     }
   }
@@ -616,8 +624,8 @@ class City {
     for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
       const X = x + a, Y = y + b; if (!inside(X, Y) || !inside(X + 1, Y + 1)) continue;
       const B = this.block(at(X, Y));
-      if (B.some(j => this.zone[j] !== z || this.anc[j] || this.lvl[j] < 2 || !this.heated[j])) continue;
-      if (settle(B.reduce((n, j) => n + H[4] - H[this.lvl[j]], 0))) for (const j of B) { this.lvl[j] = 4; this.anc[j] = at(X, Y) + 1; }
+      if (B.some(j => this.zone[j] !== z || this.anc[j] || this.lvl[j] < 2 || !this.heated[j] || (this.lock[j] && this.lock[j] < 4))) continue;
+      if (settle(B.reduce((n, j) => n + H[4] - H[this.lvl[j]], 0))) { const lock = Math.max(...B.map(j => this.lock[j])); for (const j of B) { this.lvl[j] = 4; this.anc[j] = at(X, Y) + 1; this.lock[j] = lock; } }      // a locked tower that fell apart may stand again
       return;
     }
   }
@@ -710,11 +718,11 @@ class City {
     if (noRoad > zoned * .15) add('road', 80, 'Some zones have no monorail to the spaceport. Settlers cannot reach them.', first(i => this.zone[i] && this.access[i] < 0));
     if (this.mwWanted > this.mwMade && plants) add('mw', 78, 'Power is running short and districts are going dark. Build another plant.');
     else if (plants && noPower > zoned * .1) add('wire', 76, 'Some zones are cut off from the power grid. Run power lines to them.', first(i => this.zone[i] && this.access[i] >= 0 && !this.powered[i]));
-    let tall = 0; for (let i = 0; i < NN; i++) if (this.lvl[i] === 3 && !this.heated[i]) tall++;
+    let tall = 0; for (let i = 0; i < NN; i++) if (this.lvl[i] === 3 && !this.heated[i] && this.lock[i] !== 3) tall++;
     if (!this.heatMade && this.structs.some(s => s && s.type === 'heat')) add('heatoff', 66, 'The heat plant has no power, so the pipes are cold.');
     else if (!this.heatMade && this.pop > 400 && tall + this.cold > 3) add('heat', 47, `It is too cold here for towers. Build a heat plant and run a pipe from it. One pipe warms every plot within ${HEAT_REACH} tiles.`);
     else if (this.heatUsed > this.heatMade && this.heatMade) add('heatlow', 54, 'Heat is running short, so some buildings are cold. Build another heat plant on the same pipes.');
-    else if (this.heatMade && tall + this.cold > this.built * .15) add('heatpipe', 45, `Some buildings are too cold to become towers. Run a heat pipe within ${HEAT_REACH} tiles of them.`, first(i => this.lvl[i] >= 3 && !this.heated[i]));
+    else if (this.heatMade && tall + this.cold > this.built * .15) add('heatpipe', 45, `Some buildings are too cold to become towers. Run a heat pipe within ${HEAT_REACH} tiles of them.`, first(i => this.lvl[i] >= 3 && !this.heated[i] && this.lock[i] !== 3));
     if (this.funds < 0) add('debt', 85, 'The city is in debt. Raise taxes, cut funding, or take a loan.');
     else if (this.last.spending > this.last.income && this.pop > 200) add('loss', this.funds > 5000 ? 42 : 60, 'The city spends more than it earns each month.');
     if (this.pop > 100) {
@@ -753,7 +761,7 @@ class City {
     for (const k of ['seed', 'rng', 'name', 'funds', 'tick', 'tax', 'fund', 'loans', 'learning', 'health', 'waiting', 'history', 'log', 'told', 'rank', 'last', 'moved', 'boom', 'trend']) o[k] = this[k];
     o.structs = this.structs.map(s => s && { type: s.type, x: s.x, y: s.y, ...(s.people && { people: s.people }), ...(s.look && { look: s.look }) });
     for (const k of ['terr', 'zone', 'lvl', 'road', 'wire', 'anc', 'st']) o[k] = pack(this[k]);
-    o.pipe = pack(this.pipe); o.value = pack(this.value);   // crime depends on last month's land value
+    o.pipe = pack(this.pipe); o.value = pack(this.value); o.lock = pack(this.lock);   // crime depends on last month's land value
     return JSON.parse(JSON.stringify(o));
   }
   /* A city saved on a smaller map goes in the middle of a new one. Its lakes run on into the new land, and so do its rivers. */
@@ -774,7 +782,7 @@ class City {
       for (let y = row + E + step; y >= 0 && y < N; y += step) { drift = clamp(drift + (c.rand() - .5) * .7, -1, 1); x = clamp(x + drift, 2, N - 4); for (let w = 0; w < 2; w++) c.terr[across ? at(y, (x | 0) + w) : at((x | 0) + w, y)] = LAKE; }
     }
     n.terr = pack(c.terr);
-    for (const k of ['zone', 'lvl', 'road', 'wire', 'anc', 'st', 'pipe', 'value']) { if (!o[k]) continue; const a = old(k), b = new Float64Array(NN).fill(k === 'value' ? 27 : 0); for (let i = 0; i < M * M; i++) b[shift(i)] = k === 'anc' && a[i] ? shift(a[i] - 1) + 1 : a[i]; n[k] = pack(b); }
+    for (const k of ['zone', 'lvl', 'road', 'wire', 'anc', 'st', 'pipe', 'value', 'lock']) { if (!o[k]) continue; const a = old(k), b = new Float64Array(NN).fill(k === 'value' ? 27 : 0); for (let i = 0; i < M * M; i++) b[shift(i)] = k === 'anc' && a[i] ? shift(a[i] - 1) + 1 : a[i]; n[k] = pack(b); }
     n.structs = o.structs.map(s => s && { ...s, x: s.x + E, y: s.y + E });
     n.log = o.log.map(e => e.i === undefined || e.i === null ? e : { ...e, i: shift(e.i) });
     return n;
@@ -787,6 +795,7 @@ class City {
     for (const k of ['rng', 'funds', 'tick', 'tax', 'fund', 'loans', 'waiting', 'history', 'log', 'told', 'rank', 'last', 'moved', 'boom', 'trend', 'structs']) c[k] = JSON.parse(JSON.stringify(o[k]));
     c.fund = { ...FUND, ...c.fund }; c.learning = o.learning || 0; c.health = o.health || 0;      // saves from before schools and hospitals have neither
     unpack(o.value, c.value); if (o.pipe) unpack(o.pipe, c.pipe);      // saves from before heating have no pipes
+    if (o.lock) unpack(o.lock, c.lock);      // and those from before locking have no locks
     c.refresh(); return c;
   }
 }

@@ -14,7 +14,7 @@ const LAYERS = {      // name, value from 0 to 1, colours from low to high
   access: ['Monorail access', (c, i) => c.road[i] ? (c.toPort.dist[i] < 0 ? 1 : 0) : c.zone[i] ? (c.access[i] < 0 ? 1 : .35) : c.st[i] && ['fun', 'learn', 'care'].includes(STRUCTS[c.structs[c.st[i] - 1].type].group) || c.st[i] && STRUCTS[c.structs[c.st[i] - 1].type].homes ? (c.structs[c.st[i] - 1].road < 0 ? 1 : .35) : -1, ['#58c79b', '#d9e08a', '#d92f2f']],
 };
 const pick = Sim.pick;      // which design stands on a plot
-const mixer = {};
+const mixer = {}; let dot;      // one pixel, to see whether a building's picture covers a spot
 function ramp(id, v) {
   const m = mixer[id] || (mixer[id] = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 1; const g = c.getContext('2d'), f = g.createLinearGradient(0, 0, 64, 0); LAYERS[id][2].forEach((k, i) => f.addColorStop(i / 2, k)); g.fillStyle = f; g.fillRect(0, 0, 64, 1); const d = g.getImageData(0, 0, 64, 1).data; return Array.from({ length: 64 }, (_, i) => `rgb(${d[i * 4]},${d[i * 4 + 1]},${d[i * 4 + 2]})`); })());
   return m[Math.min(63, Math.max(0, v * 63 | 0))];
@@ -38,6 +38,21 @@ class View {
   clampCam() { const c = this.cam, b = N * HW; c.z = Math.min(4.5, Math.max(FAR, c.z)); c.x = Math.min(b, Math.max(-b, c.x)); c.y = Math.min(N * HH * 2, Math.max(0, c.y)); }
   toScreen(u, v, z = 0) { const c = this.cam; return [((u - v) * HW - c.x) * c.z + this.w / 2, ((u + v) * HH - z - c.y) * c.z + this.h / 2]; }
   toTile(px, py) { const c = this.cam, X = (px - this.w / 2) / c.z + c.x, Y = (py - this.h / 2) / c.z + c.y; return [Math.floor(X / HW / 2 + Y / HH / 2), Math.floor(Y / HH / 2 - X / HW / 2)]; }
+  /* The tile of whatever is drawn at this spot. A tall building hides the ground behind it, so look for one from the front backward, the way they are drawn. */
+  hit(px, py) {
+    const [gx, gy] = this.toTile(px, py), c = this.city; if (this.layer) return [gx, gy];      // buildings are see-through on the map layers
+    const m = this.cam, X = (px - this.w / 2) / m.z + m.x, Y = (py - this.h / 2) / m.z + m.y, col = Math.floor(X / HW);
+    for (let q = gx + gy + 18; q >= gx + gy; q--) for (const d of [col + 1, col]) {      // the two columns of tiles that reach this spot, d being x - y
+      if (q + d & 1) continue; const x = (q + d) / 2, y = (q - d) / 2; if (!inside(x, y)) continue;
+      const i = at(x, y), e = c.st[i] && c.structs[c.st[i] - 1], a = c.anc[i] - 1; let s, u = x, v = y;
+      if (e) { s = Art.struct(e.type, e.look); u = e.x; v = e.y; } else if (c.lvl[i]) { const big = a >= 0; if (big) { u = a % N; v = a / N | 0; } s = Art.building(c.zone[i], c.lvl[i], pick(big ? a : i), false, c.tech(i)); } else continue;
+      const strip = Math.floor((X - (u - v) * HW + s.w / 2) / HW); if (s.n > 1 && !(y - v === s.n - 1 && strip === x - u) && !(x - u === s.n - 1 && strip === 2 * s.n - 1 - (y - v))) continue;
+      const f = s.c.width / s.w, sx = Math.floor((X - (u - v) * HW + s.w / 2) * f), sy = Math.floor((Y - (u + v) * HH + s.h) * f); if (sx < 0 || sy < 0 || sx >= s.c.width || sy >= s.c.height) continue;
+      if (!dot) { const o = document.createElement('canvas'); o.width = o.height = 1; dot = o.getContext('2d', { willReadFrequently: true }); }
+      dot.clearRect(0, 0, 1, 1); dot.drawImage(s.c, sx, sy, 1, 1, 0, 0, 1, 1); if (dot.getImageData(0, 0, 1, 1).data[3] > 60) return [x, y];
+    }
+    return [gx, gy];
+  }
   centre(u, v) { this.cam.x = (u - v) * HW; this.cam.y = (u + v) * HH; this.clampCam(); }
   zoom(k, px = this.w / 2, py = this.h / 2) { const c = this.cam, x = (px - this.w / 2) / c.z + c.x, y = (py - this.h / 2) / c.z + c.y; c.z = Math.min(4.5, Math.max(FAR, c.z * k)); c.x = x - (px - this.w / 2) / c.z; c.y = y - (py - this.h / 2) / c.z; this.clampCam(); }
 
@@ -105,6 +120,7 @@ class View {
       if (c.wire[i]) { const w = this.mask(c.wire, i, j => c.zone[j] || c.st[j]); this.stamp(Art.wire(w, c.road[i]), x, y); }
       g.globalAlpha = 1; this.out = false;
       const corner = !c.anc[i] && !q || (c.anc[i] && i === c.anc[i] + N) || (q && !c.structs[q - 1].on && i === at(c.structs[q - 1].x + STRUCTS[c.structs[q - 1].type].size - 1, c.structs[q - 1].y + STRUCTS[c.structs[q - 1].type].size - 1));
+      if (c.lock[i] && !L && cam.z > .45 && (!c.anc[i] || i === c.anc[i] + N)) { const a = c.anc[i] ? c.anc[i] - 1 : i, b = c.lvl[i] && Art.building(c.zone[i], c.lvl[i], pick(a), true, c.tech(i)); if (b || !c.lvl[i]) this.padlock(...P(a % N, a / N | 0, b ? b.h - 14 : -HH), k); }
       if (blink && !L && corner && ((c.lvl[i] && !c.powered[i]) || (c.zone[i] && !c.lvl[i] && !c.powered[i] && (x + y) % 2 === 0) || (q && !c.structs[q - 1].on))) this.bolt(...P(x + .5, y + .5, c.lvl[i] ? 24 : 6), k);
     }
     if (!L) for (const e of c.structs) if (e && e.type === 'elevator') this.tether(e, clock, k, P);
@@ -205,6 +221,11 @@ class View {
     for (let i = 0; i < 8; i++) { const s = (t * .03 + i / 8) % 1, up = i % 2, h = (up ? s : 1 - s) * tall * .8, X = x + (up ? 3.2 : -3.2) * k, Y = y - h, a = Math.min(1, s * 14, (1 - s) * 5) * (1 - h / tall * .6); g.globalAlpha = a;
       g.fillStyle = '#2a2d35'; g.beginPath(); g.roundRect(X - 4 * k, Y - 8 * k, 8 * k, 14 * k, 3 * k); g.fill(); g.fillStyle = night ? '#ffe9b4' : up ? '#fb7d16' : '#f4f6f8'; g.beginPath(); g.roundRect(X - 3.2 * k, Y - 7.2 * k, 6.4 * k, 12.4 * k, 2.6 * k); g.fill(); g.fillStyle = night ? '#7df0e0' : '#2f9bd8'; g.fillRect(X - 3.2 * k, Y - 3.4 * k, 6.4 * k, 3 * k); }
     g.globalAlpha = 1;
+  }
+  /* the padlock over a locked building, just above its roof */
+  padlock(x, y, k) {
+    const g = this.g, s = Math.max(.6, Math.min(1.5, k)) * 1.1, shackle = (w, c) => { g.beginPath(); g.moveTo(x - 3.4 * s, y - 6 * s); g.lineTo(x - 3.4 * s, y - 9 * s); g.arc(x, y - 9 * s, 3.4 * s, Math.PI, 0); g.lineTo(x + 3.4 * s, y - 6 * s); g.lineWidth = w * s; g.strokeStyle = c; g.stroke(); };
+    shackle(4.6, '#3a1420'); g.fillStyle = '#3a1420'; g.fillRect(x - 7 * s, y - 8 * s, 14 * s, 11 * s); shackle(2, '#fff0d8'); g.fillStyle = '#ffb45e'; g.fillRect(x - 5.6 * s, y - 6.6 * s, 11.2 * s, 8.2 * s); g.fillStyle = '#3a1420'; g.fillRect(x - 1.1 * s, y - 4.6 * s, 2.2 * s, 4.2 * s);
   }
   bolt(x, y, k) { const g = this.g, s = Math.max(.7, Math.min(1.6, k)) * 1.1; g.beginPath(); [[2, -10], [-5, 1], [-1, 1], [-2, 9], [5, -3], [1, -3]].forEach((p, i) => i ? g.lineTo(x + p[0] * s, y + p[1] * s) : g.moveTo(x + p[0] * s, y + p[1] * s)); g.closePath(); g.lineWidth = 3 * s; g.strokeStyle = '#3a1420'; g.stroke(); g.fillStyle = '#ffe14d'; g.fill(); }
 
