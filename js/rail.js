@@ -163,7 +163,7 @@ class Trains {
   }
 }
 
-Object.assign(Art, { Trains, RAILS: LINES,
+Object.assign(Art, { Trains, UP, RAILS: LINES,
   /* mask bits: north 1, east 2, south 4, west 8. line picks the colours. part is 'back', 'front' or both */
   rail(mask, bridge, k = 0, part = '', stop = false, soon = false) {
     stop = stop && (mask === 5 || mask === 10); const key = 'r' + mask + (part === 'front' ? '' : bridge ? 'b' : '') + (part === 'back' ? '' : k + (stop ? 's' : '')) + part; if (soon && Art.spent > 22 && !Art.ready(key)) return null;

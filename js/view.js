@@ -13,6 +13,8 @@ const LAYERS = {      // name, value from 0 to 1, colours from low to high
   tech: ['High-tech industry', (c, i) => c.zone[i] === IND && c.lvl[i] ? (c.tech(i) ? 1 : 0) : -1, ['#a5613a', '#c9b06a', '#7df0e0']],
   access: ['Monorail access', (c, i) => c.road[i] ? (c.toPort.dist[i] < 0 ? 1 : 0) : c.zone[i] ? (c.access[i] < 0 ? 1 : .35) : c.st[i] && ['fun', 'learn', 'care'].includes(STRUCTS[c.structs[c.st[i] - 1].type].group) || c.st[i] && STRUCTS[c.structs[c.st[i] - 1].type].homes ? (c.structs[c.st[i] - 1].road < 0 ? 1 : .35) : -1, ['#58c79b', '#d9e08a', '#d92f2f']],
 };
+/* Buildings that do the same job, for showing where the city already has them: every park, every school, or just this one type. '' for anything else. */
+const kin = t => { const S = STRUCTS[t]; return !S ? '' : ['park', 'fun', 'learn', 'care'].includes(S.group) ? S.group : S.group === 'civic' ? t : ''; };
 const pick = Sim.pick;      // which design stands on a plot
 const mixer = {}; let dot;      // one pixel, to see whether a building's picture covers a spot
 function ramp(id, v) {
@@ -23,7 +25,7 @@ function ramp(id, v) {
 class View {
   constructor(canvas) {
     this.cv = canvas; this.g = canvas.getContext('2d'); this.cam = { x: 0, y: N * HH, z: 1 };
-    this.layer = ''; this.busy = false; this.ghost = null; this.pick = -1; this.ships = []; this.trains = new Art.Trains(); this.light = 'cycle'; this.dark = 0; this.rain = 0; this.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.layer = ''; this.focus = ''; this.busy = false; this.ghost = null; this.pick = -1; this.ships = []; this.trains = new Art.Trains(); this.light = 'cycle'; this.dark = 0; this.rain = 0; this.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     new ResizeObserver(() => this.fit()).observe(canvas); this.fit();
   }
   fit() {
@@ -129,6 +131,7 @@ class View {
     if (!L) { this.cars(t, k, P); }
     this.fly(t, k, P); if (!L) this.passing(t, k);
     if (!L) { this.clouds(t, k, false); if (wet) this.shower(t, wet, W, H); }
+    this.spotlight(k, P, blink);
     if (this.busy && !L) this.routes(seen, k, P);
     this.drawGhost(k, P);
   }
@@ -293,10 +296,29 @@ class View {
   /* While upgrading monorail: how crowded every line is, drawn over the dimmed city like a route map so towers never hide it. A double-decker shows as two lines. */
   routes(seen, k, P) {
     const g = this.g, c = this.city; g.fillStyle = 'rgba(12,7,26,.42)'; g.fillRect(0, 0, this.cv.width, this.cv.height); g.lineCap = 'round'; const w = Math.max(this.cam.z, .45) * this.d;
-    for (const over of [0, 1]) for (const edge of [1, 0]) for (const i of seen) { if (c.road[i] <= over) continue; const x = i % N, y = i / N | 0, z = 12 + over * 19, m = P(x + .5, y + .5, z), sides = this.mask(c.road, i, null, over);
+    for (const over of [0, 1]) for (const edge of [1, 0]) for (const i of seen) { if (c.road[i] <= over) continue; const x = i % N, y = i / N | 0, z = 12 + over * Art.UP, m = P(x + .5, y + .5, z), sides = this.mask(c.road, i, null, over);
       g.beginPath(); g.moveTo(m[0] - .1, m[1]); g.lineTo(...m); Sim.SIDES.forEach(([a, b], s) => { if (sides >> s & 1) { g.moveTo(...m); g.lineTo(...P(x + .5 + a * .5, y + .5 + b * .5, z)); } }); g.strokeStyle = edge ? '#2c1522' : ramp('traffic', LAYERS.traffic[1](c, i)); g.lineWidth = (edge ? 9 : 5.5) * w; g.stroke(); }
     g.lineCap = 'butt';
   }
+  /* what to point out: the kind being placed, or the security posts on the crime map */
+  get lit() { return this.focus || (this.layer === 'crime' ? 'security' : ''); }
+  /* Dims the city and draws one kind of building over it in full daylight, so none is lost at night or behind a tower. A map layer stays undimmed, since its buildings are faint already. */
+  spotlight(k, P, blink) {
+    const g = this.g, c = this.city, d = this.d, W = this.cv.width, H = this.cv.height; if (!this.lit) return;
+    if (!this.layer) { g.fillStyle = 'rgba(12,7,26,.62)'; g.fillRect(0, 0, W, H); }
+    const all = c.structs.filter(e => e && kin(e.type) === this.lit).sort((a, b) => a.x + a.y - b.x - b.y || a.x - b.x), dark = this.dark, far = this.cam.z < .8;
+    for (const e of all) { const S = STRUCTS[e.type]; if (!S.reach || !e.on) continue; const p = P(e.x + S.size / 2, e.y + S.size / 2); g.beginPath(); g.ellipse(p[0], p[1], S.reach * 45.25 * k, S.reach * 22.6 * k, 0, 0, 7); if (!this.layer) { g.fillStyle = 'rgba(255,225,77,.07)'; g.fill(); } g.strokeStyle = 'rgba(44,21,34,.55)'; g.lineWidth = 3.5 * d; g.stroke(); g.strokeStyle = 'rgba(255,225,77,.8)'; g.lineWidth = 1.5 * d; g.stroke(); }
+    this.dark = 0;
+    for (const e of all) {
+      const n = STRUCTS[e.type].size, s = Art.struct(e.type, e.look), p = P(e.x + n / 2, e.y + n / 2), r = n * HW * k + 40 * d; if (p[0] < -r || p[0] > W + r || p[1] < -r || p[1] > H + r + s.h * k) continue;
+      const col = e.on ? '#ffe14d' : '#ff5a4d'; this.tilePath(e.x - .12, e.y - .12, n + .24); g.fillStyle = col; g.globalAlpha = .5; g.fill(); g.globalAlpha = 1; g.strokeStyle = col; g.lineWidth = 2.5 * d; g.stroke();
+      this.stamp(s, e.x, e.y);
+      if (far) this.pin(p[0], p[1] - n * 14 * k, (n > 1 ? 1 : .7) * d, col); else if (blink && !e.on) this.bolt(p[0], p[1] - 6 * k, k);
+    }
+    this.dark = dark;
+  }
+  /* a map pin that keeps its size however far the view pulls back */
+  pin(x, y, s, col) { const g = this.g; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 5.2 * s, y - 9 * s); g.arc(x, y - 12.5 * s, 6.3 * s, 2.55, .59); g.closePath(); g.lineJoin = 'round'; g.lineWidth = 2.5 * s; g.strokeStyle = '#2c1522'; g.stroke(); g.fillStyle = col; g.fill(); g.beginPath(); g.arc(x, y - 12.5 * s, 2.3 * s, 0, 7); g.fillStyle = '#2c1522'; g.fill(); }
   drawGhost(k, P) {
     const G = this.ghost, g = this.g; if (!G) return;
     const S = STRUCTS[G.tool], col = G.ok ? '#7df0e0' : '#ff5a4d';
@@ -309,12 +331,13 @@ class View {
   }
 
   minimap(cv) {
-    const c = this.city, g = cv.getContext('2d'), im = g.createImageData(N, N), d = im.data, id = this.layer || (this.busy ? 'traffic' : ''), L = LAYERS[id];
+    const c = this.city, g = cv.getContext('2d'), im = g.createImageData(N, N), d = im.data, id = this.layer || (this.busy ? 'traffic' : ''), L = LAYERS[id], lit = this.lit;
     const px = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-    const C = this.mc || (this.mc = { land: px(Art.look.map[0]), lake: px(Art.look.map[1]), crag: px(Art.look.map[2]), road: px('#f3f5f7'), z: Art.ZONE.map(h => h ? px(h) : 0), st: px('#ff5fb0'), wire: px('#2b8d84') });
+    const C = this.mc || (this.mc = { land: px(Art.look.map[0]), lake: px(Art.look.map[1]), crag: px(Art.look.map[2]), road: px('#f3f5f7'), z: Art.ZONE.map(h => h ? px(h) : 0), st: px('#ff5fb0'), lit: px('#ffe14d'), mark: px('#1c5fe0'), wire: px('#2b8d84') });
     for (let i = 0; i < NN; i++) {
       let p = c.road[i] ? C.road : c.st[i] ? C.st : c.zone[i] ? C.z[c.zone[i]] : c.wire[i] ? C.wire : c.terr[i] === LAKE ? C.lake : c.terr[i] === CRAG ? C.crag : C.land, m = c.zone[i] && !c.lvl[i] ? .7 : 1;
       if (L) { const v = L[1](c, i); if (v >= 0) { p = ramp(id, v).match(/\d+/g).map(Number); m = 1; } }
+      if (lit) { const e = c.st[i] && c.structs[c.st[i] - 1]; if (e && kin(e.type) === lit) { p = L ? C.mark : C.lit; m = 1; } else if (!L) m *= .4; }
       d.set([p[0] * m, p[1] * m, p[2] * m, 255], i * 4);
     }
     const q = this.mt || (this.mt = document.createElement('canvas')); q.width = q.height = N; q.getContext('2d').putImageData(im, 0, 0);
@@ -323,6 +346,6 @@ class View {
     const r = W / (2 * N * HW), x = W / 2 + this.cam.x * r, y = this.cam.y * r, w = this.w / this.cam.z * r, h = this.h / this.cam.z * r; g.strokeStyle = '#fff6e0'; g.lineWidth = 2; g.strokeRect(x - w / 2, y - h / 2, w, h);
   }
 }
-View.LAYERS = LAYERS;
+View.LAYERS = LAYERS; View.kin = kin;
 window.View = View;
 })();
