@@ -100,7 +100,7 @@ class View {
         else this.stamp(art(pick(i)), x, y);
       }
       const q = c.st[i];
-      if (q) { const e = c.structs[q - 1], S = STRUCTS[e.type]; this.slice(Art.struct(e.type), e.x, e.y, x, y);
+      if (q) { const e = c.structs[q - 1], S = STRUCTS[e.type]; this.slice(Art.struct(e.type, e.look), e.x, e.y, x, y);
         if (x === e.x + S.size - 1 && y === e.y + S.size - 1) { if (e.type === 'turbine') this.blades(e.x + .5, e.y + .5, clock + i, k, P); if (e.type === 'orbital' && !L) this.beam(e.x + 1.5, e.y + 1.5, clock, k, P); if (e.type === 'methane' && !L) this.smoke(e.x + .55, e.y + .6, 76, clock, k, P); if (e.type === 'fission' && !L) { this.smoke(e.x + .62, e.y + .62, 66, clock, k, P, '#dfe5ea'); this.smoke(e.x + 1.72, e.y + .56, 66, clock + 2, k, P, '#dfe5ea'); } if (e.type === 'heat' && e.on && !L) this.smoke(e.x + 1.62, e.y + .4, 48, clock, k, P, '#fff4e4'); this.fly(t, k, P, e); } }
       if (c.wire[i]) { const w = this.mask(c.wire, i, j => c.zone[j] || c.st[j]); this.stamp(Art.wire(w, c.road[i]), x, y); }
       g.globalAlpha = 1; this.out = false;
@@ -153,7 +153,7 @@ class View {
     const cast = (x, y, n, h, m) => { const s = h / 100, a = x + m, b = y + m, e = x + n - m, f = y + n - m; [[a, f], [a, b], [a + s, b - s], [e + s, b - s], [e + s, f - s], [e, f]].forEach((p, i) => i ? g.lineTo(...P(...p)) : g.moveTo(...P(...p))); g.closePath(); };
     for (const i of seen) { const x = i % N, y = i / N | 0;
       if (c.lvl[i]) { if (c.anc[i]) { if (c.anc[i] === i + 1) cast(x, y, 2, c.zone[i] === IND ? 60 : c.lvl[i] === 4 ? 85 : 165, .3); } else cast(x, y, 1, [0, 14, 26, 50][c.lvl[i]], .12); }
-      else if (c.st[i]) { const e = c.structs[c.st[i] - 1], n = STRUCTS[e.type].size; if (at(e.x, e.y) === i) cast(x, y, n, { fusion: 90, orbital: 55, methane: 45, fission: 55, solar: 12, turbine: 26 }[e.type] || Art.TALL[e.type] || 16, n > 1 ? .15 : .3); }
+      else if (c.st[i]) { const e = c.structs[c.st[i] - 1], n = STRUCTS[e.type].size; if (at(e.x, e.y) === i) cast(x, y, n, { fusion: 90, orbital: 55, methane: 45, fission: 55, solar: 12, turbine: 26 }[e.type] || Art.TALL[e.type + (e.look || '')] || 16, n > 1 ? .15 : .3); }
       else if (c.terr[i] === CRAG && !Art.look.hill) cast(x, y, 1, Art.look.id ? 12 : 26, .1); }      // the Moon's hills carry their own shadow
     g.fillStyle = `rgba(${Art.look.shadow[0]},${Art.look.shadow[1] * (1 - this.dark)})`; g.fill();
   }
@@ -270,7 +270,7 @@ class View {
     g.fillStyle = col; g.globalAlpha = .42; for (const i of G.tiles) { this.tilePath(i % N, i / N | 0); g.fill(); } g.globalAlpha = 1;
     if (G.tool === 'pipe') { g.globalAlpha = .9; for (const i of G.tiles) { const p = P(i % N + .5, (i / N | 0) + .5); g.beginPath(); g.arc(...p, 5 * k, 0, 7); g.fillStyle = '#ffd9a0'; g.fill(); } g.globalAlpha = 1; }
     if (S) { if (S.reach) { const p = P(G.x + S.size / 2, G.y + S.size / 2); g.beginPath(); g.ellipse(p[0], p[1], S.reach * 45.25 * k, S.reach * 22.6 * k, 0, 0, 7); g.strokeStyle = '#fff6e0'; g.setLineDash([8, 6]); g.lineWidth = 2; g.stroke(); g.setLineDash([]); }
-      g.globalAlpha = G.ok ? .82 : .4; this.stamp(Art.struct(G.tool), G.x, G.y); g.globalAlpha = 1; }
+      g.globalAlpha = G.ok ? .82 : .4; this.stamp(Art.struct(G.tool, G.look), G.x, G.y); g.globalAlpha = 1; }
     else if (!G.tiles.length && inside(G.x, G.y)) { this.tilePath(G.x, G.y); g.strokeStyle = col; g.lineWidth = 2 * this.d; g.stroke(); }
   }
 

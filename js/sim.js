@@ -28,13 +28,14 @@ const STRUCTS = {
   heat:      { name: 'Heat plant', group: 'heat', size: 2, cost: 1500, upkeep: 45, uses: 4, heat: 600, dirt: 5 },
   security:  { name: 'Security post', group: 'civic', size: 2, cost: 600, upkeep: 45, uses: .6, reach: 13 },
   rescue:    { name: 'Rescue station', group: 'civic', size: 2, cost: 600, upkeep: 45, uses: .6, reach: 13 },
-  /* schools and hospitals: teach and heal are how many residents each one serves, from anywhere in the city */
-  school:    { name: 'Primary school', group: 'learn', size: 2, cost: 800, upkeep: 30, uses: .6, teach: 1000 },
-  academy:   { name: 'Academy', group: 'learn', size: 3, cost: 2600, upkeep: 75, uses: 1.2, teach: 3000 },
-  university:{ name: 'University', group: 'learn', size: 4, cost: 8000, upkeep: 190, uses: 2.5, teach: 9000 },
-  clinic:    { name: 'Clinic', group: 'care', size: 1, cost: 350, upkeep: 12, uses: .3, heal: 400 },
-  hospital:  { name: 'Hospital', group: 'care', size: 3, cost: 3000, upkeep: 80, uses: 1.5, heal: 3200 },
-  medcenter: { name: 'Medical center', group: 'care', size: 4, cost: 8500, upkeep: 200, uses: 3, heal: 9500 },
+  /* schools and hospitals: teach and heal are how many residents each one serves, from anywhere in the city. looks are the
+     designs to choose from, which differ only in how they are drawn; a building keeps its number in look, and none means the first */
+  school:    { name: 'Primary school', group: 'learn', size: 2, cost: 800, upkeep: 30, uses: .6, teach: 1000, looks: ['Clock tower', 'Round house', 'Building blocks'] },
+  academy:   { name: 'Academy', group: 'learn', size: 3, cost: 2600, upkeep: 75, uses: 1.2, teach: 3000, looks: ['Observatory', 'Glass hall', 'Cloister'] },
+  university:{ name: 'University', group: 'learn', size: 4, cost: 8000, upkeep: 190, uses: 2.5, teach: 9000, looks: ['Domed library', 'Science campus', 'Old college'] },
+  clinic:    { name: 'Clinic', group: 'care', size: 1, cost: 350, upkeep: 12, uses: .3, heal: 400, looks: ['Corner surgery', 'Dome clinic', 'Round tower'] },
+  hospital:  { name: 'Hospital', group: 'care', size: 3, cost: 3000, upkeep: 80, uses: 1.5, heal: 3200, looks: ['Two wards', 'Three towers', 'Garden terraces'] },
+  medcenter: { name: 'Medical center', group: 'care', size: 4, cost: 8500, upkeep: 200, uses: 3, heal: 9500, looks: ['Curved tower', 'Star tower', 'Twin towers'] },
   /* parks: green is how much each tile lifts the land around it */
   dome:       { name: 'Garden dome', group: 'park', size: 1, cost: 120, upkeep: 2, uses: .1, green: 1 },
   garden:     { name: 'Pocket garden', group: 'park', size: 1, cost: 70, upkeep: 1, green: .7 },
@@ -318,7 +319,7 @@ class City {
     this.funds -= p.cost;
     if (STRUCTS[p.tool]) {
       let k = this.structs.indexOf(null); if (k < 0) k = this.structs.length;
-      this.structs[k] = { type: p.tool, x: p.x, y: p.y };
+      this.structs[k] = { type: p.tool, x: p.x, y: p.y, ...(p.look && { look: p.look }) };
       for (const i of p.tiles) { this.st[i] = k + 1; this.zone[i] = 0; this.wire[i] = 0; this.terr[i] = PLAIN; }
     } else for (const i of p.tiles) {
       if (p.tool === 'clear') { this.wipe(i); continue; }
@@ -750,7 +751,7 @@ class City {
   save() {
     const o = { v: SAVE_VERSION, world: this.world };
     for (const k of ['seed', 'rng', 'name', 'funds', 'tick', 'tax', 'fund', 'loans', 'learning', 'health', 'waiting', 'history', 'log', 'told', 'rank', 'last', 'moved', 'boom', 'trend']) o[k] = this[k];
-    o.structs = this.structs.map(s => s && { type: s.type, x: s.x, y: s.y, ...(s.people && { people: s.people }) });
+    o.structs = this.structs.map(s => s && { type: s.type, x: s.x, y: s.y, ...(s.people && { people: s.people }), ...(s.look && { look: s.look }) });
     for (const k of ['terr', 'zone', 'lvl', 'road', 'wire', 'anc', 'st']) o[k] = pack(this[k]);
     o.pipe = pack(this.pipe); o.value = pack(this.value);   // crime depends on last month's land value
     return JSON.parse(JSON.stringify(o));

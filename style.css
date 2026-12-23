@@ -91,7 +91,7 @@ input[type=range]{accent-color:var(--haze);width:100%;height:32px;margin:0}
 .picks button{display:flex;flex-direction:column;align-items:center;padding:4px 6px 8px;line-height:1.25;font-size:14px;text-align:center}
 .picks canvas{width:120px;height:75px}
 .picks b{font-size:16px;font-weight:600}
-.picks.four{grid-template-columns:repeat(4,minmax(0,1fr))}.picks.few{grid-template-columns:repeat(auto-fit,minmax(148px,1fr))}.picks.one{grid-template-columns:minmax(0,260px);justify-content:center}
+.picks.four{grid-template-columns:repeat(4,minmax(0,1fr))}.picks.three{grid-template-columns:repeat(3,minmax(0,1fr))}.picks.few{grid-template-columns:repeat(auto-fit,minmax(148px,1fr))}.picks.one{grid-template-columns:minmax(0,260px);justify-content:center}
 .picks button:disabled{opacity:.8}.picks .later canvas{filter:brightness(.2)}.picks :disabled .cost{color:var(--soft)}
 #tools .due small{color:var(--go);font-weight:600}
 .picks span{color:var(--soft)}.picks .cost{color:var(--go);font-weight:600}.picks .neg{color:var(--bad);font-weight:600}
@@ -124,6 +124,7 @@ ul{margin:4px 0;padding-left:18px}
  #panel{bottom:auto;max-height:100%}
  #news{font-size:15px;padding:6px 10px}
  .ports{grid-template-columns:minmax(0,1fr)}
+ .picks.three canvas{width:100%;height:auto}.picks.three b{font-size:15px}
  .picks,.picks.four{grid-template-columns:repeat(2,minmax(0,1fr))}
  .ports button{display:grid;grid-template-columns:92px minmax(0,1fr);padding:0;column-gap:4px}
  .ports canvas{grid-row:1/4;height:100%;object-fit:contain;margin:0}
