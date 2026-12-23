@@ -31,6 +31,9 @@ and do the same. A building keeps its design as `look`, 0 to 2; a building with 
 A right click on a building locks it at its size (`City.toggleLock()`). `lock` in the save holds the largest level each plot may
 reach, 0 or missing for no lock.
 
+`View.focus` is the kind of building being placed, from `View.kin()`. `spotlight()` in `js/view.js` dims the city and lights up the ones it
+already has. The Crime layer lights up the security posts the same way, without dimming.
+
 The map is 136 tiles wide (`N` in `js/sim.js`). It was 64 at first (save version 1), then 96 (versions 2 and 3); saves are now
 version 4. `City.enlarge()` puts a city from a smaller map in the middle of the new one. To change the size again, add the old
 one there and to `pick()`, raise `SAVE_VERSION`, and keep a save from before, like `test/old-96.json`.
