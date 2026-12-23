@@ -166,7 +166,7 @@ function award() {
 /* A right click on a building, or the button on its card, keeps it at its size or lets it grow again. */
 function lock(i) {
   const c = city; if (!c.lockable(i)) { if (c.st[i]) flash('This never changes size, so there is nothing to lock.'); else if (c.zone[i]) flash('Nothing is built here yet, so there is nothing to lock.'); return; }
-  flash(c.toggleLock(i) ? 'Locked. This building will not grow. Right-click it again to unlock it.' : 'Unlocked. This building can grow again.', 'good'); keep(); paint();
+  flash(c.toggleLock(i) ? 'Locked. This building will not grow until you unlock it.' : 'Unlocked. This building can grow again.', 'good'); keep(); paint();
 }
 function lockAt(p) { const [x, y] = view.hit(...p); if (inside(x, y)) lock(at(x, y)); }
 function inspect(p) { const [x, y] = view.hit(...p); if (!inside(x, y)) return shut(); view.pick = at(x, y); card('look'); }
