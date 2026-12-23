@@ -6,6 +6,7 @@ Open `index.html` in a browser. There is no build step and nothing to install.
 - `js/art.js`: the drawing kit, the ground and the sky.
 - `js/buildings.js`: every building, spaceport, road, ship and rock, painted by code, by day and by night.
 - `js/places.js`: parks and entertainment.
+- `js/rewards.js`: the buildings a city earns at each rank. Their rules are the `rank` entries of `STRUCTS` in `js/sim.js`.
 - `js/worlds.js`: how the Moon and Europa look, and the two plants that only stand there. What differs in the rules is `WORLDS` in `js/sim.js`.
 - `js/families.js`: more building families, one kind of architecture each, at every size.
 - `js/civic.js`: schools, hospitals and the high-tech works.
