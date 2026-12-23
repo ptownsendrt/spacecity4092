@@ -8,6 +8,7 @@ Open `index.html` in a browser. There is no build step and nothing to install.
 - `js/places.js`: parks and entertainment.
 - `js/worlds.js`: how the Moon and Europa look, and the two plants that only stand there. What differs in the rules is `WORLDS` in `js/sim.js`.
 - `js/families.js`: more building families, one kind of architecture each, at every size.
+- `js/civic.js`: schools, hospitals and the high-tech works.
 - `js/ships.js`: the fleet of 20 ships.
 - `js/view.js`: the angled map, weather, light, shadows, ships, map layers and minimap.
 - `js/ui.js`: tools, panels, saving and the game clock.
@@ -18,6 +19,10 @@ points are separate copies. `Cloud.brief()` is the autosave note in the bottom r
 
 A new game starts by choosing Titan, the Moon or Europa. Titan has wind turbines and the methane plant; the Moon and Europa have
 solar farms and the fission plant.
+
+Schools and hospitals serve the whole city. `learning` and `health` in the save (0 to 1, missing means 0) follow the share of
+residents served, a little each month; the numbers are in `CIVIC` in `js/sim.js`. `City.tech()` says which industry plots are
+high-tech. A city without schools or hospitals plays exactly as it did before they existed.
 
 The map is 136 tiles wide (`N` in `js/sim.js`). It was 64 at first (save version 1), then 96 (versions 2 and 3); saves are now
 version 4. `City.enlarge()` puts a city from a smaller map in the middle of the new one. To change the size again, add the old

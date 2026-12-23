@@ -10,7 +10,8 @@ const LAYERS = {      // name, value from 0 to 1, colours from low to high
   traffic: ['Traffic', (c, i) => c.road[i] ? .15 + c.jam[i] / 70 : -1, ['#58c79b', '#f2c63c', '#d92f2f']],
   power: ['Power', (c, i) => c.zone[i] || c.st[i] || c.wire[i] ? (c.powered[i] ? 0 : 1) : -1, ['#7df0e0', '#7df0e0', '#d92f2f']],
   heat: ['Underground heat', (c, i) => c.zone[i] || c.st[i] && STRUCTS[c.structs[c.st[i] - 1].type].heat ? (c.heated[i] || c.st[i] ? 1 : 0) : -1, ['#3f78d8', '#8a6aa8', '#ff8f2e']],
-  access: ['Monorail access', (c, i) => c.road[i] ? (c.toPort.dist[i] < 0 ? 1 : 0) : c.zone[i] ? (c.access[i] < 0 ? 1 : .35) : c.st[i] && STRUCTS[c.structs[c.st[i] - 1].type].fun ? (c.structs[c.st[i] - 1].road < 0 ? 1 : .35) : -1, ['#58c79b', '#d9e08a', '#d92f2f']],
+  tech: ['High-tech industry', (c, i) => c.zone[i] === IND && c.lvl[i] ? (c.tech(i) ? 1 : 0) : -1, ['#a5613a', '#c9b06a', '#7df0e0']],
+  access: ['Monorail access', (c, i) => c.road[i] ? (c.toPort.dist[i] < 0 ? 1 : 0) : c.zone[i] ? (c.access[i] < 0 ? 1 : .35) : c.st[i] && ['fun', 'learn', 'care'].includes(STRUCTS[c.structs[c.st[i] - 1].type].group) ? (c.structs[c.st[i] - 1].road < 0 ? 1 : .35) : -1, ['#58c79b', '#d9e08a', '#d92f2f']],
 };
 const pick = Sim.pick;      // which design stands on a plot
 const mixer = {};
@@ -94,9 +95,9 @@ class View {
       else if (!c.terr[i] && !c.road[i] && !c.zone[i] && !c.st[i] && !c.wire[i] && cam.z > .4) { const q = (i * 2654435761 >>> 0) % 1000; if (q < 125) { const kind = q < 45 ? 0 : q < 72 ? 1 : q < 78 ? 2 : q < 90 ? 3 : q < 122 ? 4 : 5; this.stamp(Art.decor(kind, q), x, y); if (kind === 2 && !L && look.spray) this.smoke(x + .5, y + .5, 7, clock + q, k, P, look.spray); } }
       this.out = c.lvl[i] ? !c.powered[i] : c.st[i] ? !c.structs[c.st[i] - 1].on : false;
       if (c.lvl[i]) {
-        const z = c.zone[i], l = c.lvl[i];
-        if (c.anc[i]) { const a = c.anc[i] - 1; this.slice(Art.building(z, l, pick(a), true), a % N, a / N | 0, x, y); if (z === IND && a === i - N - 1 && c.powered[i] && !L) { const q = Art.SMOKE[l][pick(a) % Art.variants(z, l)]; if (q) this.smoke(x - 1 + q[0], y - 1 + q[1], q[2] + 2, clock, k, P); } }
-        else this.stamp(Art.building(z, l, pick(i), true), x, y);
+        const z = c.zone[i], l = c.lvl[i], tech = c.tech(i), art = k => tech && Art.building(z, l, k, true, true) || Art.building(z, l, k, true);      // the old works stay up until the new picture is ready
+        if (c.anc[i]) { const a = c.anc[i] - 1; this.slice(art(pick(a)), a % N, a / N | 0, x, y); if (z === IND && a === i - N - 1 && c.powered[i] && !L && !tech) { const q = Art.SMOKE[l][pick(a) % Art.variants(z, l)]; if (q) this.smoke(x - 1 + q[0], y - 1 + q[1], q[2] + 2, clock, k, P); } }
+        else this.stamp(art(pick(i)), x, y);
       }
       const q = c.st[i];
       if (q) { const e = c.structs[q - 1], S = STRUCTS[e.type]; this.slice(Art.struct(e.type), e.x, e.y, x, y);

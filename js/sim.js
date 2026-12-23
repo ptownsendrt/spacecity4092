@@ -28,6 +28,13 @@ const STRUCTS = {
   heat:      { name: 'Heat plant', group: 'heat', size: 2, cost: 1500, upkeep: 45, uses: 4, heat: 600, dirt: 5 },
   security:  { name: 'Security post', group: 'civic', size: 2, cost: 600, upkeep: 45, uses: .6, reach: 13 },
   rescue:    { name: 'Rescue station', group: 'civic', size: 2, cost: 600, upkeep: 45, uses: .6, reach: 13 },
+  /* schools and hospitals: teach and heal are how many residents each one serves, from anywhere in the city */
+  school:    { name: 'Primary school', group: 'learn', size: 2, cost: 800, upkeep: 30, uses: .6, teach: 1000 },
+  academy:   { name: 'Academy', group: 'learn', size: 3, cost: 2600, upkeep: 75, uses: 1.2, teach: 3000 },
+  university:{ name: 'University', group: 'learn', size: 4, cost: 8000, upkeep: 190, uses: 2.5, teach: 9000 },
+  clinic:    { name: 'Clinic', group: 'care', size: 1, cost: 350, upkeep: 12, uses: .3, heal: 400 },
+  hospital:  { name: 'Hospital', group: 'care', size: 3, cost: 3000, upkeep: 80, uses: 1.5, heal: 3200 },
+  medcenter: { name: 'Medical center', group: 'care', size: 4, cost: 8500, upkeep: 200, uses: 3, heal: 9500 },
   /* parks: green is how much each tile lifts the land around it */
   dome:       { name: 'Garden dome', group: 'park', size: 1, cost: 120, upkeep: 2, uses: .1, green: 1 },
   garden:     { name: 'Pocket garden', group: 'park', size: 1, cost: 70, upkeep: 1, green: .7 },
@@ -66,6 +73,10 @@ const WORLDS = {
   europa: { name: 'Europa', on: 'Europa', without: ['turbine', 'methane'], solar: 10, words: { plain: 'Open ice', lake: 'Thin ice', crag: 'Ice ridge', block: 'The ice is too thin to build on', near: 'land beside thin ice', site: 'Level ice near the blue thin ice' } },
 };
 const FUN_FROM = 500, TICKET = .066;      // residents needed before entertainment opens, and what each happy one spends a month
+/* Education and health run from 0 to 1 and follow the share of residents served, a little each month. A city with neither
+   simply misses the benefits, so nothing gets worse for a city that has not built them. */
+const CIVIC = { learn: .04, heal: .06, high: .85, clean: .25, pays: 1.4, calm: 12, births: .002, from: 800 };      // monthly steps; the share of industry a fully educated city turns high-tech, what is left of its pollution and what it pays; crime taken away; extra births; residents before the city asks
+const FUND = { road: 100, security: 100, rescue: 100, school: 100, hospital: 100 };
 const HEAT_REACH = 4;      // how many tiles a heat pipe warms on each side, corners included
 const PRICE = { road: 10, bridge: 60, wire: 5, wireLake: 25, pipe: 4, pipeLake: 20, zone: 10, crag: 25, clear: 3 };
 const LOAN = { amount: 10000, monthly: 500, months: 24, max: 3 };
@@ -142,7 +153,8 @@ class City {
     this.seed = this.rng = seed >>> 0; this.name = name;
     this.funds = 20000; this.tick = 0;
     this.tax = [0, 7, 7, 7];
-    this.fund = { road: 100, security: 100, rescue: 100 };
+    this.fund = { ...FUND };
+    this.learning = this.health = 0;     // how educated and how healthy the residents are, from 0 to 1
     this.loans = [];
     this.terr = new Uint8Array(NN); this.zone = new Uint8Array(NN); this.lvl = new Uint8Array(NN);
     this.road = new Uint8Array(NN); this.wire = new Uint8Array(NN);
@@ -327,7 +339,7 @@ class City {
   }
 
   /* ---- maps worked out from what has been built ---- */
-  refresh() { this.count(); this.findRoads(); this.sharePower(); this.shareHeat(); this.crowds(); this.traffic(); this.surroundings(); this.findDemand(); }
+  refresh() { this.count(); this.findRoads(); this.sharePower(); this.shareHeat(); this.crowds(); this.serve(); this.traffic(); this.surroundings(); this.findDemand(); }
 
   count() {
     let pop = 0, com = 0, ind = 0, built = 0;
@@ -436,8 +448,7 @@ class City {
   crowds() {
     const seen = {}; this.funFor = 0; this.visitors = 0;
     for (const s of this.structs) if (s && STRUCTS[s.type].fun) {
-      const S = STRUCTS[s.type]; s.road = -1; s.crowd = 0;
-      for (let y = 0; y < S.size && s.road < 0; y++) for (let x = 0; x < S.size && s.road < 0; x++) s.road = this.access[at(s.x + x, s.y + y)];
+      const S = STRUCTS[s.type]; s.road = this.reach(s); s.crowd = 0;
       if (!s.on || s.road < 0) continue;
       const n = seen[s.type] = (seen[s.type] || 0) + 1; s.crowd = S.fun / (1 + (n - 1) * .35); this.funFor += s.crowd;
     }
@@ -445,6 +456,31 @@ class City {
     for (const s of this.structs) if (s && s.crowd) { s.crowd *= fill; this.visitors += s.crowd; }
     this.joy = this.pop ? Math.min(1, this.funFor / this.pop) : 0;      // the share of residents with something to do
   }
+
+  /* Schools and hospitals need power and a monorail within three tiles, like venues, and serve the whole city. */
+  serve() {
+    const room = { teach: 0, heal: 0 };
+    for (const s of this.structs) if (s) {
+      const S = STRUCTS[s.type], job = S.teach ? 'teach' : S.heal ? 'heal' : ''; if (!job) continue;
+      s.road = this.reach(s); s.room = s.on && s.road >= 0 ? S[job] * this.fund[job === 'teach' ? 'school' : 'hospital'] / 100 : 0; room[job] += s.room;
+    }
+    const share = n => this.pop ? Math.min(1, n / this.pop) : 0;
+    this.taught = share(room.teach); this.cared = share(room.heal);      // the share of residents with a school place, and with a doctor
+    this.fill = { teach: room.teach ? Math.min(1, this.pop / room.teach) : 0, heal: room.heal ? Math.min(1, this.pop / room.heal) : 0 };
+  }
+  reach(s) {      // the monorail a building can use, or -1
+    const n = STRUCTS[s.type].size; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const r = this.access[at(s.x + x, s.y + y)]; if (r >= 0) return r; }
+    return -1;
+  }
+  /* once a month, education and health move toward what the schools and hospitals can support; dirty air makes people ill */
+  improve() {
+    const toward = (v, to, k) => Math.abs(to - v) < .002 ? to : v + (to - v) * k;
+    this.learning = toward(this.learning, this.taught, CIVIC.learn);
+    this.health = toward(this.health, this.cared * (1 - this.mean.dirt / 200), CIVIC.heal);
+  }
+  /* is the industry on this tile high-tech? More of it is as residents learn */
+  tech(i) { return this.zone[i] === IND && this.lvl[i] > 0 && (pick(this.anc[i] ? this.anc[i] - 1 : i) >>> 9) % 1000 < this.learning * CIVIC.high * 1000; }
+  techShare() { let n = 0, t = 0; for (let i = 0; i < NN; i++) if (this.zone[i] === IND && this.lvl[i]) { n++; if (this.tech(i)) t++; } return n ? t / n : 0; }
 
   traffic() {
     const load = new Float32Array(NN), starts = [];
@@ -478,12 +514,12 @@ class City {
     return out;
   }
   /* does the building on this tile have a rooftop greenhouse? */
-  garden(i) { const z = this.zone[i], l = this.lvl[i]; return l > 0 && !BARE[z][l].includes(pick(this.anc[i] ? this.anc[i] - 1 : i) % DESIGNS[z][l]); }
+  garden(i) { const z = this.zone[i], l = this.lvl[i]; return l > 0 && !this.tech(i) && !BARE[z][l].includes(pick(this.anc[i] ? this.anc[i] - 1 : i) % DESIGNS[z][l]); }
   surroundings() {
     const dirt = new Float32Array(NN), lake = new Float32Array(NN), green = new Float32Array(NN), wide = new Float32Array(NN), cheer = new Float32Array(NN), crowd = new Float32Array(NN), trade = new Float32Array(NN);
     for (let i = 0; i < NN; i++) {
       if (this.terr[i] === LAKE) lake[i] = 1;
-      if (this.zone[i] === IND) dirt[i] = [0, 9, 14, 20, 27, 34][this.lvl[i]];
+      if (this.zone[i] === IND) dirt[i] = [0, 9, 14, 20, 27, 34][this.lvl[i]] * (this.tech(i) ? CIVIC.clean : 1);
       if (this.jam[i]) dirt[i] += this.jam[i] * .12;
       if (this.st[i]) { const s = this.structs[this.st[i] - 1]; dirt[i] += STRUCTS[s.type].dirt || 0; const S = STRUCTS[s.type]; if (S.green && s.on) { green[i] = S.green; if (S.size > 1) wide[i] = S.green; if (S.group === 'park' && S.size > 1) dirt[i] -= GREENHOUSE; } if (s.crowd) cheer[i] = 1; }
       if (this.lvl[i] && this.powered[i] && this.garden(i)) dirt[i] -= GREENHOUSE;
@@ -497,7 +533,7 @@ class City {
     for (let i = 0; i < NN; i++) {
       this.dirt[i] = clamp(D[i] * 2.6, 0, 100);
       const v0 = old ? old[i] : 35;
-      this.crime[i] = clamp(C[i] * .9 + (C[i] > 2 ? (45 - v0) * .3 + this.unemployment * 35 : 0) - this.guard[i] * 55, 0, 100);
+      this.crime[i] = clamp(C[i] * .9 + (C[i] > 2 ? (45 - v0) * .3 + this.unemployment * 35 - this.learning * CIVIC.calm : 0) - this.guard[i] * 55, 0, 100);
       this.value[i] = Math.round(4 * clamp(27 + Math.min(16, L[i] * 40) + Math.min(28, G[i] * 330 + W[i] * 300) + Math.min(9, F[i] * 110) + Math.min(24, T[i] * 22) + Math.min(14, C[i] * .5)
         + this.guard[i] * 5 - this.dirt[i] * .5 - this.crime[i] * .3 - J[i] * .15, 0, 100)) / 4;      // in quarters, so a save stays small
     }
@@ -520,7 +556,7 @@ class City {
     this.demand = [0, pull(jobs / .6 * (1.06 + .05 * this.joy) + 120, P, HAB), pull(P * .24 + tour + this.visitors * .02, this.jobsC, COM), pull(P * .33 * (1 + .25 * exports) + 60, this.jobsI, IND)];
     let bad = this.mean.dirt * .35 + this.mean.crime * .4 + Math.max(0, this.jamMean - 25) * .3 + this.unemployment * 60 + Math.max(0, this.tax[HAB] - 7) * 5;
     if (this.built) bad += 60 * this.dark / this.built + 14 * this.cold / this.built;      // towers without heat are unpleasant to live in
-    this.approval = clamp(Math.round(92 - bad + Math.min(8, this.mean.value * .1) + 7 * this.joy), 0, 100);
+    this.approval = clamp(Math.round(92 - bad + Math.min(8, this.mean.value * .1) + 7 * this.joy + 5 * this.health), 0, 100);
   }
 
   /* ---- time ---- */
@@ -529,7 +565,7 @@ class City {
     this.tick++;
     this.grow();
     if (this.tick % TICKS_PER_MONTH === 0) this.month();
-    else { this.count(); this.sharePower(); this.shareHeat(); this.crowds(); this.findDemand(); }
+    else { this.count(); this.sharePower(); this.shareHeat(); this.crowds(); this.serve(); this.findDemand(); }
   }
 
   grow() {
@@ -574,21 +610,21 @@ class City {
     const inc = [0, 0, 0, 0];
     for (let i = 0; i < NN; i++) if (this.lvl[i]) {
       const z = this.zone[i];
-      inc[z] += HOLDS[z][this.lvl[i]] * (.5 + this.value[i] / 100) * this.tax[z] / 100 * 4.4;
+      inc[z] += HOLDS[z][this.lvl[i]] * (.5 + this.value[i] / 100) * this.tax[z] / 100 * 4.4 * (z === IND && this.tech(i) ? CIVIC.pays : 1);
     }
-    const L = { hab: inc[HAB], com: inc[COM], ind: inc[IND], road: 0, port: 0, power: 0, heat: 0, security: 0, rescue: 0, dome: 0, venues: 0, tickets: Math.round(this.visitors * TICKET), admin: 0, loan: 0 };
+    const L = { hab: inc[HAB], com: inc[COM], ind: inc[IND], road: 0, port: 0, power: 0, heat: 0, security: 0, rescue: 0, school: 0, hospital: 0, dome: 0, venues: 0, tickets: Math.round(this.visitors * TICKET), admin: 0, loan: 0 };
     let r = 0; for (let i = 0; i < NN; i++) if (this.road[i]) r += this.terr[i] === LAKE ? 1.6 : .4;
     L.road = r * this.fund.road / 100;
     for (const s of this.structs) if (s) {
       const S = STRUCTS[s.type];
       if (S.group === 'port') L.port += S.upkeep; else if (S.group === 'power') L.power += S.upkeep; else if (S.group === 'heat') L.heat += S.upkeep;
-      else if (S.group === 'park') L.dome += S.upkeep; else if (S.fun) L.venues += S.upkeep; else L[s.type] += S.upkeep * this.fund[s.type] / 100;
+      else if (S.group === 'park') L.dome += S.upkeep; else if (S.fun) L.venues += S.upkeep; else if (S.teach) L.school += S.upkeep * this.fund.school / 100; else if (S.heal) L.hospital += S.upkeep * this.fund.hospital / 100; else L[s.type] += S.upkeep * this.fund[s.type] / 100;
     }
     L.admin = this.pop * .07 * (1 + this.pop / 20000);      // water and air for everyone
     L.loan = this.loans.length * LOAN.monthly;
     for (const k in L) L[k] = Math.round(L[k]);
     L.income = L.hab + L.com + L.ind + L.tickets;
-    L.spending = L.road + L.port + L.power + L.heat + L.security + L.rescue + L.dome + L.venues + L.admin + L.loan;
+    L.spending = L.road + L.port + L.power + L.heat + L.security + L.rescue + L.school + L.hospital + L.dome + L.venues + L.admin + L.loan;
     return L;
   }
   borrow() {
@@ -597,13 +633,13 @@ class City {
   }
 
   month() {
-    this.refresh();
+    this.improve(); this.refresh();
     const L = this.budget();
     this.funds += L.income - L.spending;
     this.loans = this.loans.map(n => n - 1).filter(n => n > 0);
     // new settlers land, some give up waiting, and some children are born here
     const pull = clamp(.45 + this.demand[HAB] * .55, 0, 1) * (.3 + this.approval / 143);
-    const landed = this.portSettlers * pull + this.pop * .002;
+    const landed = this.portSettlers * pull + this.pop * (.002 + CIVIC.births * this.health);
     this.waiting = Math.min(this.waiting * .9 + landed, this.portSettlers * 5 + this.pop * .02);
     this.last = { arrivals: Math.round(this.moved.in), departures: Math.round(this.moved.out), income: L.income, spending: L.spending, lines: L };
     this.moved = { in: 0, out: 0 };
@@ -615,11 +651,12 @@ class City {
     if (was > -.45 && this.boom <= -.45) this.tell('slump', 'A slump on other worlds: fewer ships are coming, and some residents may leave.', 18);
     if (was < .45 && this.boom >= .45) this.tell('boom', 'Trade between worlds is booming. Good times to expand.', 18);
     this.history.push([this.pop, Math.round(this.funds), this.approval]); if (this.history.length > 600) this.history.shift();
-    this.findRoads(); this.count(); this.sharePower(); this.shareHeat(); this.crowds();
+    this.findRoads(); this.count(); this.sharePower(); this.shareHeat(); this.crowds(); this.serve();
     const open = this.rank > 0;
     let r = 0; RANKS.forEach(([n], k) => { if (this.pop >= n) r = k; });
     if (r > this.rank) { this.rank = r; this.say(`${this.name} is now a ${RANKS[r][1].toLowerCase()} of ${this.pop.toLocaleString('en-US')} people.`, 'good'); }
     if (!open && this.rank > 0) this.say('Residents want something to do. Arcades, stadiums, a zoo and more are now under Entertainment.', 'good');
+    if (this.pop >= CIVIC.from && !this.structs.some(s => s && (STRUCTS[s.type].teach || STRUCTS[s.type].heal))) this.tell('civic', 'Families are asking for schools and hospitals. They bring cleaner, high-tech industry and healthier residents.', 1e9);
     const c = this.advice()[0]; if (c) this.tell(c.id, c.text, 10, c.i);
   }
   breach() {
@@ -666,9 +703,11 @@ class City {
       if (this.mean.crime > 30) add('crime', 30 + this.mean.crime * .5, 'Crime is rising. Build a security post.');
       if (this.jamMean > 45) add('jam', 20 + this.jamMean * .5, 'The monorail is packed. Build a second line.');
       if (this.mean.value < 30 && this.pop > 800) add('value', 35, 'Land value is low, so buildings stay small. Parks and ' + WORLDS[this.world].words.near + ' raise it.');
-      const shut = this.structs.find(s => s && STRUCTS[s.type].fun && (!s.on || s.road < 0));
+      const shut = this.structs.find(s => s && (STRUCTS[s.type].fun || STRUCTS[s.type].teach || STRUCTS[s.type].heal) && (!s.on || s.road < 0));
       if (shut) add('shut', 41, `The ${STRUCTS[shut.type].name.toLowerCase()} is closed. It needs ${shut.on ? 'a monorail to the spaceport within 3 tiles' : 'power'}.`, at(shut.x, shut.y));
       if (this.pop > 1200 && this.joy < .35) add('fun', 34, 'Residents are bored. Build them more places to go under Entertainment.');
+      if (this.pop > CIVIC.from && this.taught < .5) add('school', 33, `Only ${Math.round(this.taught * 100)}% of residents have a school place. Schools bring cleaner, high-tech industry and less crime.`);
+      if (this.pop > CIVIC.from && this.cared < .5) add('hospital', 32, `Only ${Math.round(this.cared * 100)}% of residents have health care. In a healthy city people are happier and more children are born.`);
     }
     return out.sort((a, b) => b.w - a.w);
   }
@@ -682,7 +721,7 @@ class City {
   /* ---- saving ---- */
   save() {
     const o = { v: SAVE_VERSION, world: this.world };
-    for (const k of ['seed', 'rng', 'name', 'funds', 'tick', 'tax', 'fund', 'loans', 'waiting', 'history', 'log', 'told', 'rank', 'last', 'moved', 'boom', 'trend']) o[k] = this[k];
+    for (const k of ['seed', 'rng', 'name', 'funds', 'tick', 'tax', 'fund', 'loans', 'learning', 'health', 'waiting', 'history', 'log', 'told', 'rank', 'last', 'moved', 'boom', 'trend']) o[k] = this[k];
     o.structs = this.structs.map(s => s && { type: s.type, x: s.x, y: s.y });
     for (const k of ['terr', 'zone', 'lvl', 'road', 'wire', 'anc', 'st']) o[k] = pack(this[k]);
     o.pipe = pack(this.pipe); o.value = pack(this.value);   // crime depends on last month's land value
@@ -717,11 +756,12 @@ class City {
     const c = new City(o.seed, o.name, o.world);
     for (const k of ['terr', 'zone', 'lvl', 'road', 'wire', 'anc', 'st']) unpack(o[k], c[k]);
     for (const k of ['rng', 'funds', 'tick', 'tax', 'fund', 'loans', 'waiting', 'history', 'log', 'told', 'rank', 'last', 'moved', 'boom', 'trend', 'structs']) c[k] = JSON.parse(JSON.stringify(o[k]));
+    c.fund = { ...FUND, ...c.fund }; c.learning = o.learning || 0; c.health = o.health || 0;      // saves from before schools and hospitals have neither
     unpack(o.value, c.value); if (o.pipe) unpack(o.pipe, c.pipe);      // saves from before heating have no pipes
     c.refresh(); return c;
   }
 }
 
-root.Sim = { City, N, NN, STRUCTS, WORLDS, PRICE, HEAT_REACH, LOAN, RANKS, HOLDS, HAB, COM, IND, PLAIN, LAKE, CRAG, at, inside, SIDES, pick, mix, edge, FUN_FROM, TICKET, DESIGNS, TICKS_PER_MONTH };
+root.Sim = { City, N, NN, STRUCTS, WORLDS, PRICE, HEAT_REACH, LOAN, RANKS, HOLDS, HAB, COM, IND, PLAIN, LAKE, CRAG, at, inside, SIDES, pick, mix, edge, FUN_FROM, TICKET, CIVIC, DESIGNS, TICKS_PER_MONTH };
 if (typeof module !== 'undefined') module.exports = root.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);
