@@ -84,3 +84,56 @@ test('the Moon and Europa have room to build and can support a city from every s
 test('a save remembers its world, and saves from before worlds open on Titan', () => {
   for (const w of ['moon', 'europa']) { const c = play(9, 'frontier', 3, { world: w }).c, d = City.load(JSON.parse(JSON.stringify(c.save()))); assert.equal(d.world, w); assert.equal(c.save().v, 4); run(c, 12); run(d, 12); assert.deepEqual(d.save(), c.save()); assert.throws(() => City.load({ ...c.save(), world: 'mars' })); }
   const t = JSON.parse(require('node:fs').readFileSync(__dirname + '/old-96.json')).titan; assert.equal('world' in t, false); assert.equal(City.load(t).world, 'titan'); assert.throws(() => City.load({ ...t, v: 5 })); });
+test('schools and hospitals need power and a monorail, serve the whole city, and are paid from the budget', () => {
+  const c = starter(); run(c, 24); c.funds = 1e5; assert.equal(c.taught, 0); put(c, 'school', 24, 19); assert.equal(c.taught, 0); assert.ok(c.advice().some(a => a.id === 'shut')); put(c, 'wire', 24, 21); assert.equal(c.taught, 1); put(c, 'clinic', 26, 20); assert.equal(c.cared, Math.min(1, 400 / c.pop));
+  assert.equal(c.budget().school, 30); assert.equal(c.budget().hospital, 12); c.fund.school = 50; c.fund.hospital = 0; c.serve(); assert.equal(c.budget().school, 15); assert.equal(c.cared, 0); assert.equal(c.fill.teach, Math.min(1, c.pop / 500));
+  put(c, 'university', 60, 60); assert.equal(c.structs.find(s => s && s.type === 'university').room, 0); });
+test('education turns industry high-tech and clean over some years, and fades without schools', () => {
+  const c = starter(); run(c, 24); c.funds = 1e6; const dirt = () => { c.surroundings(); let n = 0; for (let i = 0; i < NN; i++) if (c.zone[i] === S.IND) n += c.dirt[i]; return n; }, foul = dirt(), tax = c.budget().ind; assert.equal(c.techShare(), 0);
+  put(c, 'school', 24, 19); put(c, 'wire', 24, 21); put(c, 'clinic', 26, 20); run(c, 1); assert.ok(c.learning > 0 && c.learning < .1); c.learning = 1; assert.ok(c.techShare() > .6 && c.techShare() < 1, 'share ' + c.techShare()); assert.ok(dirt() < foul * .7, dirt() + ' from ' + foul); assert.ok(c.budget().ind > tax);
+  for (let i = 0; i < NN; i++) if (c.tech(i)) assert.equal(c.garden(i), false); c.learning = 0; run(c, 48); assert.ok(c.learning > .6 && c.health > .6, c.learning + ' ' + c.health); const was = c.learning; put(c, 'clear', 24, 19); run(c, 12); assert.ok(c.learning < was * .7);
+  const d = City.load(JSON.parse(JSON.stringify(c.save()))); assert.equal(d.learning, c.learning); run(c, 12); run(d, 12); assert.deepEqual(d.save(), c.save()); });
+test('a big tower of high-tech industry is one building', () => { const { c } = play(5, 'cargo', 8); c.learning = .5; let n = 0; for (let i = 0; i < NN; i++) if (c.anc[i] === i + 1 && c.zone[i] === S.IND) { n++; for (const j of c.block(i)) assert.equal(c.tech(j), c.tech(i)); } assert.ok(n > 3, 'works ' + n); });
+test('each school and hospital has three designs that play the same, and a building keeps its design in the save', () => {
+  const civic = Object.keys(S.STRUCTS).filter(t => S.STRUCTS[t].teach || S.STRUCTS[t].heal); assert.equal(civic.length, 6); for (const t of civic) assert.equal(new Set(S.STRUCTS[t].looks).size, 3, t);
+  const make = look => { const c = starter(); c.funds = 1e5; const p = c.plan('school', 24, 19); p.look = look; c.build(p); put(c, 'wire', 24, 21); return c; }, a = make(0), b = make(2), last = c => c.structs.find(s => s && s.type === 'school');
+  assert.equal('look' in last(a), false); assert.equal(last(b).look, 2); assert.equal('look' in a.save().structs.find(s => s && s.type === 'school'), false);
+  const d = City.load(JSON.parse(JSON.stringify(b.save()))); assert.equal(last(d).look, 2); for (const c of [a, b]) run(c, 24); assert.equal(a.pop, b.pop); assert.equal(a.funds, b.funds); assert.equal(a.learning, b.learning); });
+test('saves from before schools and hospitals open with full funding and nothing taken away', () => {
+  const o = JSON.parse(require('node:fs').readFileSync(__dirname + '/old-96.json')).titan, c = City.load(o); assert.equal('learning' in o, false); assert.equal(c.learning, 0); assert.equal(c.health, 0); assert.deepEqual(c.fund, { ...o.fund, school: 100, hospital: 100 });
+  const s = c.save(); delete s.learning; delete s.health; delete s.fund.school; delete s.fund.hospital; const d = City.load(s); run(c, 6); run(d, 6); assert.equal(d.pop, c.pop); assert.ok(c.log.some(e => /schools and hospitals/.test(e.text))); });
+
+/* a starter city that has been told it is of a given size */
+const ranked = (rank, world) => { const c = starter(); if (world) c.world = world; run(c, 12); c.rank = rank; c.funds = 1e5; return c; };
+test('each rank from town up earns one reward, free, one of each, on every world', () => {
+  assert.deepEqual(S.REWARDS.map(t => S.STRUCTS[t].rank), [2, 3, 4, 5]);
+  for (const world of ['titan', 'moon', 'europa']) { const c = ranked(1, world); c.funds = -50; let y = 40;
+    for (const t of S.REWARDS) { const n = S.STRUCTS[t].rank; assert.equal(c.reward(t), 'later'); assert.match(c.plan(t, 60, y).why, /Earned at [\d,]+ residents/); c.rank = n; c.terr[at(60, y)] = S.CRAG;
+      const p = c.plan(t, 60, y); assert.ok(p.ok, p.why); assert.equal(p.cost, 0); assert.ok(c.build(p)); assert.equal(c.funds, -50); assert.equal(c.reward(t), 'built'); assert.match(c.plan(t, 70, y).why, /already/); y += 6; }
+    put(Object.assign(c, { funds: 100 }), 'clear', 60, 40); assert.equal(c.reward('mansion'), 'ready'); const L = c.budget(); assert.ok(Object.values(L).every(Number.isFinite)); } });
+test('a city saved before there were rewards is told once about all it has earned', () => {
+  const o = JSON.parse(require('node:fs').readFileSync(__dirname + '/old-96.json')).titan, c = City.load(o), said = c => c.log.filter(e => /has earned/.test(e.text)); assert.equal(c.rank, 3); assert.equal(c.reward('statue'), 'ready'); assert.equal(c.reward('elevator'), 'later');
+  run(c, 1); assert.equal(said(c).length, 1); assert.match(said(c)[0].text, /the governor's mansion and the settler statue/); assert.deepEqual(c.earned, ['mansion', 'statue']); c.log = []; run(c, 3); const d = City.load(c.save()); run(d, 3); assert.equal(said(d).length, 0); });
+test('the mansion and the statue lift approval and land value', () => {
+  const c = ranked(3); c.tax = [0, 12, 7, 7]; c.findDemand(); const was = c.approval, v = c.value[at(27, 27)]; put(c, 'statue', 26, 25); assert.equal(c.approval >= was + 4, true, was + ' -> ' + c.approval); assert.ok(c.value[at(27, 27)] > v + 5);
+  for (let i = 0; i < 20; i++) c.refresh(); const b = c.approval; put(c, 'mansion', 60, 60); assert.equal(c.approval, b); put(c, 'clear', 60, 60); put(c, 'mansion', 24, 25); assert.ok(c.approval >= b + 3); });
+test('the space elevator lands settlers and cannot be the port that is cleared last', () => {
+  const c = ranked(4), was = c.portSettlers; put(c, 'elevator', 24, 25); assert.equal(c.portSettlers - was, 400); put(c, 'clear', 20, 20); assert.equal(c.plan('clear', 24, 25).ok, false); });
+test('an arcology fills with people who need no outside jobs, and empties without power', () => {
+  const c = ranked(5), work = c.workers; put(c, 'arcology', 24, 17); const s = c.structs.find(e => e && e.type === 'arcology'); assert.equal(s.on, false); assert.ok(c.advice().some(a => a.id === 'arcology')); c.waiting = 1e5; c.settleIn(); assert.equal(s.people || 0, 0);
+  put(c, 'wire', 24, 21); put(c, 'fusion', 50, 40); put(c, 'wire', 42, 27, 50, 40); assert.ok(s.on && s.road >= 0); const admin = c.budget().admin, tax = c.budget().hab; for (let i = 0; i < 60; i++) { c.waiting = 1e5; c.settleIn(); } c.count(); assert.equal(s.people, 8000); assert.equal(c.arco, 8000); assert.ok(c.pop > 8000); assert.equal(c.workers, work); assert.ok(c.budget().hab > tax && c.budget().admin <= admin + 1);
+  c.refresh(); const d = City.load(JSON.parse(JSON.stringify(c.save()))); assert.equal(d.pop, c.pop); run(c, 6); run(d, 6); assert.deepEqual(d.save(), c.save());
+  c.tax[1] = 13; const full = s.people; c.settleIn(); assert.ok(s.people < full); c.tax[1] = 7; put(c, 'clear', 24, 21); const lit = s.people; run(c, 12); assert.ok(s.people < lit / 3, s.people + ' of ' + lit); const left = s.people, pop = c.pop; c.wipe(at(24, 17)); c.count(); assert.equal(c.pop, pop - left); });
+
+test('a locked building keeps its size while the rest of the city grows, and grows again once unlocked', () => {
+  const { c } = play(5, 'passenger', 4), low = [], open = []; for (let i = 0; i < NN; i++) if (c.lvl[i] && !c.anc[i]) (i % 2 ? low : open).push([i, c.lvl[i]]);
+  for (const [i] of low) assert.equal(c.toggleLock(i), true); assert.ok(low.length > 20); c.funds = 1e6; run(c, 60);
+  for (const [i, l] of low) { assert.ok(c.lvl[i] <= l, l + ' -> ' + c.lvl[i]); assert.equal(c.anc[i], 0); } assert.ok(open.some(([i, l]) => c.lvl[i] > l));
+  const d = City.load(JSON.parse(JSON.stringify(c.save()))); assert.deepEqual(d.lock, c.lock); for (const [i] of low) if (d.lock[i]) assert.equal(d.toggleLock(i), false); assert.ok(!d.lock.some(Boolean)); run(d, 60); assert.ok(low.some(([i, l]) => d.lvl[i] > l)); });
+test('a lock holds a whole tower, survives a decline, and goes when the plot is cleared', () => {
+  const { c } = play(5, 'passenger', 8), i = c.lvl.findIndex((l, i) => l === 4 && c.anc[i] === i + 1), B = c.block(i); c.toggleLock(B[3]); assert.ok(B.every(j => c.lock[j] === 4));
+  c.raise = () => assert.fail('grew'); c.grow.call(Object.assign(Object.create(c), { rand: () => 0, zone: c.zone.map((z, j) => B.includes(j) ? z : 0), value: c.value.map(() => 100), demand: [0, 1, 1, 1], raise: c.raise })); delete c.raise;
+  c.shrink(i); assert.ok(B.every(j => c.lvl[j] === 3 && !c.anc[j] && c.lock[j] === 4)); c.waiting = 1e4; c.heated.fill(1); c.raise(i); assert.ok(B.every(j => c.lvl[j] === 4 && c.lock[j] === 4 && c.anc[j] === i + 1));
+  c.wipe(i); assert.equal(c.lock[i], 0); assert.equal(c.lock[B[1]], 4); assert.equal(c.lockable(i), false); });
+test('a city saved before there were locks opens with none, and plays on the same', () => {
+  const c = play(5, 'passenger', 4).c, o = c.save(); delete o.lock; const d = City.load(o); assert.ok(!d.lock.some(Boolean)); run(c, 12); run(d, 12); assert.deepEqual(d.save(), c.save()); });

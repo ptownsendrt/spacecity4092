@@ -108,7 +108,7 @@ add(3, BIG, 'mtron', (p, h, L) => { // the great red base: crossed modules, neon
 const todo = []; for (let l = 1; l < 6; l++) for (let k = 0; k < 20; k++) for (let z = 1; z < 4; z++) if (k < Art.variants(z, l)) todo.push([z, l, k]);
 const idle = window.requestIdleCallback || (f => setTimeout(() => f({ timeRemaining: () => 6 }), 60));
 let night = false; const work = [...todo], step = d => { let n = 0; while (work.length && n++ < 3 && (n === 1 || d.timeRemaining() > 8)) { const s = Art.building(...work.shift()); if (night) s.night; } if (!work.length && !night) { night = true; work.push(...todo); } if (work.length) idle(step); };
-Art.warm = () => idle(step);
+Art.warm = () => { kit.tech.forEach((set, i) => set.forEach((_, k) => { const t = [3, i + 1, k, false, true]; todo.push(t); work.push(t); })); idle(step); };
 Art.count = todo.length;
 Object.assign(kit, { canopy, neon });
 })();
