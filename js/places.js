@@ -2,7 +2,9 @@
    as in buildings.js. Paint back to front. */
 (function () {
 'use strict';
-const { kit, tone, HW, HH } = Art, { lot, canopy, neon } = kit;
+const { kit, tone, HW, HH } = Art, { canopy, neon } = kit;
+let under = false;                        // painting what stands inside a park's dome, which brings its own floor and light
+const lot = (...a) => under || kit.lot(...a);
 const WHITE = '#f4f6f8', BLACK = '#2a2d35', GREY = '#bcc3cc', MID = '#8f97a3', RED = '#e0242b', BLUE = '#1c5fe0', SKY = '#35b4ec', YELLOW = '#ffd21c', LIME = '#b3dc22', ORANGE = '#fb7d16', PINK = '#ff8fc4', PURPLE = '#7a4fd0', TEAL = '#0fa9a0', GRASS = '#3da84a', SAND = '#e9cf9a', CLAY = '#c4683c', WATER = '#3fb4d8', WOOD = '#d99a4e', TIMBER = '#8a5a34';
 const MIX = [RED, YELLOW, SKY, WHITE, ORANGE, LIME, PINK, BLUE], T2 = Math.PI * 2;
 
@@ -45,7 +47,7 @@ function seats(p, a, b, c, d, cols, rows = 7, full = .72) {
   for (let j = 0; j < rows; j++) for (let i = 0; i < len * 26; i++) { if (p.f() > full) continue; const s = (i + .5) / (len * 26); if ((s * bays) % 1 < .1) continue; const [x, y] = m(s, (j + .55) / rows), c = MIX[p.f() * 8 | 0]; g.fillStyle = shade(p, (p.dark ? '!' : '') + tone(c, p.dark ? -.35 : 0)); g.fillRect(x - .45, y - 1.5, .9, 1.3); g.beginPath(); g.arc(x, y - 1.9, .42, 0, 7); g.fillStyle = shade(p, ['#f2c9a0', '#b07a52', '#6d4630'][p.f() * 3 | 0]); g.fill(); }
 }
 /* a floodlight mast */
-const flood = (p, u, v, h, side = 1) => { p.truss(u, v, 1, h, 2.4, MID); const [x, y] = p.at(u, v, h + 3), g = p.g; if (p.dark) p.lamp(u, v, h + 3, '#eaf6ff', 2); p.poly([[x - 5, y - 4 - side], [x + 5, y - 4 + side], [x + 5, y + 2 + side], [x - 5, y + 2 - side]], BLACK); for (let j = 0; j < 2; j++) for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(x - 3.6 + i * 2.4, y - 2.4 + j * 2.6 + side * (i - 1.5) * .4, .95, 0, 7); g.fillStyle = shade(p, p.dark ? '!#ffffff' : '#fff6cf'); g.fill(); } };
+const flood = (p, u, v, h, side = 1) => { if (under) return; p.truss(u, v, 1, h, 2.4, MID); const [x, y] = p.at(u, v, h + 3), g = p.g; if (p.dark) p.lamp(u, v, h + 3, '#eaf6ff', 2); p.poly([[x - 5, y - 4 - side], [x + 5, y - 4 + side], [x + 5, y + 2 + side], [x - 5, y + 2 - side]], BLACK); for (let j = 0; j < 2; j++) for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(x - 3.6 + i * 2.4, y - 2.4 + j * 2.6 + side * (i - 1.5) * .4, .95, 0, 7); g.fillStyle = shade(p, p.dark ? '!#ffffff' : '#fff6cf'); g.fill(); } };
 /* a scoreboard on two legs, facing right or left */
 const board = (p, u, v, z, w, h, name, col, r = 1) => { const [x, y] = p.at(u, v, 1), k = r * .5, q = (a, b) => [x + a, y - z - b + a * k]; p.line([q(-w * .35, 0), [q(-w * .35, 0)[0], y - w * .35 * k]], BLACK, 1.6); p.line([q(w * .35, 0), [q(w * .35, 0)[0], y + w * .35 * k]], BLACK, 1.6); if (p.dark) p.lamp(u, v, z + h / 2, col, w * .1); p.poly([q(-w / 2, 0), q(w / 2, 0), q(w / 2, h), q(-w / 2, h)], BLACK, col, 1);
   const s = (a, b, c, d, f) => p.poly([q(a, b), q(c, b), q(c, d), q(a, d)], f); s(-w * .42, h * .68, w * .42, h * .9, '!' + col); for (const a of [-.38, .1]) { s(w * a, h * .16, w * (a + .28), h * .58, '!#3a1114'); for (let i = 0; i < 3; i++) s(w * (a + .04 + i * .08), h * .24, w * (a + .09 + i * .08), h * .5, '!#ff8a3a'); } };
@@ -184,6 +186,40 @@ const places = {
     { const n = 16, W = Array.from({ length: n + 1 }, (_, i) => { const q = i / n * 1.5708; return [h - .14 + Math.cos(q) * 2, h - .14 + Math.sin(q) * 2]; }); for (let i = 0; i < n; i++) p.poly([p.at(...W[i], 1), p.at(...W[i + 1], 1), p.at(...W[i + 1], 6), p.at(...W[i], 6)], [RED, YELLOW, SKY, LIME, PINK, ORANGE][i % 6], WHITE, .4); }
     p.box(2.36, 2.36, 2.7, 2.7, 1, 6, WHITE, { lip: 0 }); p.ball(2.53, 2.53, .3, 20, RED); if (!p.log) { const [x, y] = p.at(2.53, 2.53, 20), g = p.g; g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = .8; for (const q of [.3, .62, .9]) { g.beginPath(); g.ellipse(x, y, 13.4, 13.4 * q, .5, 0, 7); g.stroke(); } } p.box(.24, 2.3, .74, 2.6, 1, 10, WHITE, { win: 1, gap: 7, pw: 4, lip: 0, roof: 0 }); p.awning(.24, .74, 2.6, 9, RED); board(p, 2.66, .74, 12, 24, 15, '', PINK, 1); flood(p, .12, 2.1, 34, 1); flood(p, 2.1, .12, 34, -1); folk(p, .4, 2.7, 2.2, 2.9, 9); }],
 };
-const tall = { arcade: 40, gym: 30, club: 32, concert: 50, festival: 60, cinema: 50, artmuseum: 40, fossils: 40, spacemuseum: 40, football: 34, soccer: 32, baseball: 30, basketball: 40, zoo: 14, botanic: 40, minigolf: 14, kickball: 12 };
+/* ---- one glass dome over a whole park: size, height of the glass, and how far the park is drawn in to fit ----
+   The dome is a rounded square on the ground, so the corners of the plot are covered too. The botanical garden has domes of its own. */
+const DOMED = { garden: [1, 26, .88], playground: [1, 28, .88], fountain: [1, 34, .86], pond: [2, 46, .83], sculpture: [2, 52, .83], courts: [2, 42, .83], grand: [3, 68, .81], lakepark: [3, 64, .81] };
+function shell(p, n, h) {
+  const g = p.g, c = n / 2, r = n * .468, E = 3.6, GLASS = '#bfeadd', out = a => r * (Math.abs(Math.cos(a)) ** E + Math.abs(Math.sin(a)) ** E) ** (-1 / E);
+  const at = (a, t, k = 1) => { const q = out(a) * k * Math.max(0, Math.cos(t)) ** .72; return p.at(c + Math.cos(a) * q, c + Math.sin(a) * q, 2 + Math.sin(t) * h); };      // a goes round the dome, t climbs from the rim (0) to the top
+  const ring = (t, a, b, k) => Array.from({ length: 49 }, (_, i) => at(span(a, b, i / 48), t, k)), rib = a => Array.from({ length: 15 }, (_, i) => at(a, i / 14 * Math.PI / 2)), F0 = -Math.PI / 4, F1 = Math.PI * 3 / 4;      // the half facing the viewer
+  const all = []; for (let j = 0; j <= 30; j++) all.push(...ring(j / 30 * Math.PI / 2, 0, T2)); all.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = L => { const o = []; for (const q of L) { while (o.length > 1 && (o[o.length - 1][0] - o[o.length - 2][0]) * (q[1] - o[o.length - 2][1]) - (o[o.length - 1][1] - o[o.length - 2][1]) * (q[0] - o[o.length - 2][0]) <= 0) o.pop(); o.push(q); } o.pop(); return o; }, edge = [...half(all), ...half(all.reverse())];
+  const cols = n * 8, rows = n + 2, T = j => j / rows * 1.42, frame = p.dark ? 'rgba(176,206,232,' : 'rgba(255,255,255,', [x, y] = p.at(c, c, h * .5), W = r * 45.25 * 1.2;
+  return {
+    back() {
+      p.poly(ring(0, 0, T2, 1.035), tone(WHITE, -.3)); p.poly(ring(0, 0, T2), '#5c8f4c');
+      p.hair([...Array.from({ length: cols / 2 - 1 }, (_, i) => rib(F1 + (i + 1) / (cols / 2) * Math.PI)), ...Array.from({ length: rows - 1 }, (_, j) => ring(T(j + 1), F1, F1 + Math.PI))], frame + '.34)', .4);
+    },
+    front() {
+      if (p.dark && Art.ink('!#ffffff') === '#ffffff') { const [X, Y] = p.at(c, c, h * .2), s = g.createRadialGradient(X, Y, 0, X, Y, W * .95); for (const [q, a] of [[0, .34], [.45, .2], [1, .03]]) s.addColorStop(q, `rgba(255,214,140,${a})`); g.save(); g.globalCompositeOperation = 'lighter'; p.veil(edge, s); g.restore(); }      // lit from inside, unless the power is gone
+      const f = g.createRadialGradient(x - W * .4, y - h * .4, W * .05, x - W * .1, y, W * 1.15); for (const [q, k, a] of [[0, .75, '42'], [.4, .3, '1e'], [.75, 0, '34'], [1, -.4, '66']]) f.addColorStop(q, shade(p, tone(GLASS, k)) + a); p.veil(edge, f);
+      if (!p.log) { const D = []; for (let j = 0; j < rows; j++) for (let i = 0; i < cols / 2; i++) { const a = span(F0, F1, i / (cols / 2)), b = span(F0, F1, (i + 1) / (cols / 2)), q = p.f(), P = [at(a, T(j)), at(b, T(j)), at(b, T(j + 1)), at(a, T(j + 1))]; if (q < .3) p.veil(P, p.hi(.04 + q * .5)); D.push((i + j) % 2 ? [P[0], P[2]] : [P[1], P[3]]); } p.hair(D, frame + '.3)', .24); }
+      p.hair([...Array.from({ length: cols / 2 - 1 }, (_, i) => rib(span(F0, F1, (i + 1) / (cols / 2)))), ...Array.from({ length: rows }, (_, j) => ring(T(j + 1), F0, F1))], frame + '.72)', .55); p.hair([[...edge, edge[0]]], frame + '.8)', .6);
+      const rim = ring(0, F0, F1, 1.02); p.line(rim, tone(WHITE, -.45), 3.4); p.line(rim.map(([a, b]) => [a, b - .8]), WHITE, 2);
+      if (!p.dark) { const X = x - W * .36, Y = y - h * .42, k = W * .34, s = g.createRadialGradient(X, Y, 0, X, Y, k); s.addColorStop(0, 'rgba(255,254,248,.7)'); s.addColorStop(.35, 'rgba(255,252,240,.26)'); s.addColorStop(1, 'rgba(255,252,240,0)'); p.veil(edge, s); }
+      const d = .07 + n * .015, z = 6 + n * 1.5; p.box(c - d, n * .9, c + d, n * .985, 1, z, WHITE, { lip: 0, roof: 0 }); wall(p, left(p, c - d, c + d, n * .985), .22, .78, 1.4, z - 2, p.dark ? '!#ffe9b4' : '#27405e', SKY, .5);      // the airlock
+    },
+  };
+}
+for (const [type, [n, h, k]] of Object.entries(DOMED)) {
+  const [room, paint] = places[type];
+  places[type] = [Math.max(room, h + 8), p => {
+    kit.lot(p, n, '#7c7a52'); const dome = shell(p, n, h), g = p.g; dome.back();
+    g.save(); g.translate(0, n * HH); g.scale(k, k); g.translate(0, -n * HH); under = true; try { paint(p); } finally { under = false; g.restore(); }
+    dome.front();
+  }];
+}
+const tall = { garden: 22, playground: 22, fountain: 26, pond: 32, sculpture: 36, courts: 30, grand: 46, lakepark: 42,  arcade: 40, gym: 30, club: 32, concert: 50, festival: 60, cinema: 50, artmuseum: 40, fossils: 40, spacemuseum: 40, football: 34, soccer: 32, baseball: 30, basketball: 40, zoo: 14, botanic: 40, minigolf: 14, kickball: 12 };
 Object.assign(kit.structs, places); Object.assign(Art, { TALL: tall });
 })();
