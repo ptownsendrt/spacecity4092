@@ -25,7 +25,7 @@ function ramp(id, v) {
 class View {
   constructor(canvas) {
     this.cv = canvas; this.g = canvas.getContext('2d'); this.cam = { x: 0, y: N * HH, z: 1 };
-    this.layer = ''; this.focus = ''; this.ghost = null; this.pick = -1; this.ships = []; this.trains = new Art.Trains(); this.light = 'cycle'; this.dark = 0; this.rain = 0; this.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.layer = ''; this.focus = ''; this.busy = false; this.ghost = null; this.pick = -1; this.ships = []; this.trains = new Art.Trains(); this.light = 'cycle'; this.dark = 0; this.rain = 0; this.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     new ResizeObserver(() => this.fit()).observe(canvas); this.fit();
   }
   fit() {
@@ -70,7 +70,7 @@ class View {
     if (n > .02) { const was = g.globalAlpha; g.globalAlpha = was * Math.min(1, n * 1.02); put(this.out ? 'off' : 'night'); g.globalAlpha = was; }
   }
   tilePath(x, y, n = 1) { const g = this.g, k = this.cam.z * this.d, o = this.origin, p = (u, v) => [(u - v) * HW * k + o[0], (u + v) * HH * k + o[1]]; g.beginPath(); g.moveTo(...p(x, y)); g.lineTo(...p(x + n, y)); g.lineTo(...p(x + n, y + n)); g.lineTo(...p(x, y + n)); g.closePath(); }
-  mask(arr, i, also) { const x = i % N, y = i / N | 0; let m = 0; Sim.SIDES.forEach(([a, b], k) => { if (inside(x + a, y + b)) { const j = at(x + a, y + b); if (arr[j] || (also && also(j))) m |= 1 << k; } }); return m; }
+  mask(arr, i, also, over = 0) { const x = i % N, y = i / N | 0; let m = 0; Sim.SIDES.forEach(([a, b], k) => { if (inside(x + a, y + b)) { const j = at(x + a, y + b); if (arr[j] > over || (also && also(j))) m |= 1 << k; } }); return m; }
 
   draw(t) {
     const { g, city: c, cam, d } = this; if (!c) return; Art.spent = 0;
@@ -132,6 +132,7 @@ class View {
     this.fly(t, k, P); if (!L) this.passing(t, k);
     if (!L) { this.clouds(t, k, false); if (wet) this.shower(t, wet, W, H); }
     this.spotlight(k, P, blink);
+    if (this.busy && !L) this.routes(seen, k, P);
     this.drawGhost(k, P);
   }
   slice(s, x, y, tx, ty) {
@@ -151,6 +152,11 @@ class View {
   track(i, x, y, k, P, H, L) {
     const c = this.city, m = this.mask(c.road, i, j => { const q = c.st[j]; return q && STRUCTS[c.structs[q - 1].type].group === 'port'; }), lake = c.terr[i] === LAKE;
     const line = Sim.mix(((x >> 3) - 2) * 31 + ((y >> 3) - 2) * 7) % Art.RAILS.length, stop = !lake && c.toPort.dist[i] >= 0 && pick(i) % 5 === 0 && Sim.SIDES.some(([a, b]) => inside(x + a, y + b) && c.lvl[at(x + a, y + b)]);
+    if (c.road[i] > 1) {
+      const up = this.mask(c.road, i, j => { const q = c.st[j]; return q && STRUCTS[c.structs[q - 1].type].group === 'port'; }, 1), part = (p, s) => this.stamp(Art.rail2(m, up, lake, line, p, s, true), x, y);
+      if (L || !this.trains.at.has(i) || this.cam.z < .4) return part('', stop);
+      part('back', false); this.trains.draw(this.g, i, P, this.dark, k, H, this.plain, 0); part('mid', stop); this.trains.draw(this.g, i, P, this.dark, k, H, this.plain, 1); return part('top', stop);
+    }
     if (L || !this.trains.at.has(i) || this.cam.z < .4) return this.stamp(Art.rail(m, lake, line, '', stop, true), x, y);
     this.stamp(Art.rail(m, lake, line, 'back', false, true), x, y); this.trains.draw(this.g, i, P, this.dark, k, H, this.plain); this.stamp(Art.rail(m, lake, line, 'front', stop, true), x, y);
   }
@@ -287,6 +293,13 @@ class View {
       if (!has(x, y - 1)) edge(x, y, x + 1, y); if (!has(x, y + 1)) edge(x, y + 1, x + 1, y + 1); if (!has(x - 1, y)) edge(x, y, x, y + 1); if (!has(x + 1, y)) edge(x + 1, y, x + 1, y + 1); }
     g.strokeStyle = '#ffd27a'; g.lineWidth = 2 * this.d; g.stroke();
   }
+  /* While upgrading monorail: how crowded every line is, drawn over the dimmed city like a route map so towers never hide it. A double-decker shows as two lines. */
+  routes(seen, k, P) {
+    const g = this.g, c = this.city; g.fillStyle = 'rgba(12,7,26,.42)'; g.fillRect(0, 0, this.cv.width, this.cv.height); g.lineCap = 'round'; const w = Math.max(this.cam.z, .45) * this.d;
+    for (const over of [0, 1]) for (const edge of [1, 0]) for (const i of seen) { if (c.road[i] <= over) continue; const x = i % N, y = i / N | 0, z = 12 + over * Art.UP, m = P(x + .5, y + .5, z), sides = this.mask(c.road, i, null, over);
+      g.beginPath(); g.moveTo(m[0] - .1, m[1]); g.lineTo(...m); Sim.SIDES.forEach(([a, b], s) => { if (sides >> s & 1) { g.moveTo(...m); g.lineTo(...P(x + .5 + a * .5, y + .5 + b * .5, z)); } }); g.strokeStyle = edge ? '#2c1522' : ramp('traffic', LAYERS.traffic[1](c, i)); g.lineWidth = (edge ? 9 : 5.5) * w; g.stroke(); }
+    g.lineCap = 'butt';
+  }
   /* what to point out: the kind being placed, or the security posts on the crime map */
   get lit() { return this.focus || (this.layer === 'crime' ? 'security' : ''); }
   /* Dims the city and draws one kind of building over it in full daylight, so none is lost at night or behind a tower. A map layer stays undimmed, since its buildings are faint already. */
@@ -318,12 +331,12 @@ class View {
   }
 
   minimap(cv) {
-    const c = this.city, g = cv.getContext('2d'), im = g.createImageData(N, N), d = im.data, L = this.layer && LAYERS[this.layer], lit = this.lit;
+    const c = this.city, g = cv.getContext('2d'), im = g.createImageData(N, N), d = im.data, id = this.layer || (this.busy ? 'traffic' : ''), L = LAYERS[id], lit = this.lit;
     const px = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
     const C = this.mc || (this.mc = { land: px(Art.look.map[0]), lake: px(Art.look.map[1]), crag: px(Art.look.map[2]), road: px('#f3f5f7'), z: Art.ZONE.map(h => h ? px(h) : 0), st: px('#ff5fb0'), lit: px('#ffe14d'), mark: px('#1c5fe0'), wire: px('#2b8d84') });
     for (let i = 0; i < NN; i++) {
       let p = c.road[i] ? C.road : c.st[i] ? C.st : c.zone[i] ? C.z[c.zone[i]] : c.wire[i] ? C.wire : c.terr[i] === LAKE ? C.lake : c.terr[i] === CRAG ? C.crag : C.land, m = c.zone[i] && !c.lvl[i] ? .7 : 1;
-      if (L) { const v = L[1](c, i); if (v >= 0) { p = ramp(this.layer, v).match(/\d+/g).map(Number); m = 1; } }
+      if (L) { const v = L[1](c, i); if (v >= 0) { p = ramp(id, v).match(/\d+/g).map(Number); m = 1; } }
       if (lit) { const e = c.st[i] && c.structs[c.st[i] - 1]; if (e && kin(e.type) === lit) { p = L ? C.mark : C.lit; m = 1; } else if (!L) m *= .4; }
       d.set([p[0] * m, p[1] * m, p[2] * m, 255], i * 4);
     }

@@ -137,3 +137,15 @@ test('a lock holds a whole tower, survives a decline, and goes when the plot is 
   c.wipe(i); assert.equal(c.lock[i], 0); assert.equal(c.lock[B[1]], 4); assert.equal(c.lockable(i), false); });
 test('a city saved before there were locks opens with none, and plays on the same', () => {
   const c = play(5, 'passenger', 4).c, o = c.save(); delete o.lock; const d = City.load(o); assert.ok(!d.lock.some(Boolean)); run(c, 12); run(d, 12); assert.deepEqual(d.save(), c.save()); });
+test('a double-decker is built over monorail in place, for twice the price of the line under it', () => {
+  const c = starter(); c.terr[at(30, 21)] = S.LAKE; c.refresh(); assert.equal(c.plan('double', 50, 50, 55, 50).ok, false);
+  const p = c.plan('double', 23, 21, 32, 21), f = c.funds, keep = c.budget().road; assert.equal(p.tiles.length, 10); assert.equal(p.cost, 9 * 2 * S.PRICE.road + 2 * S.PRICE.bridge); c.build(p); assert.equal(f - c.funds, p.cost);
+  assert.ok(c.budget().road > keep); assert.equal(c.terr[at(30, 21)], S.LAKE); assert.match(c.plan('double', 23, 21, 32, 21).why, /Already/);
+  assert.equal(c.plan('double', 23, 21, 45, 21).tiles.length, 13); assert.equal(c.plan('road', 23, 21, 45, 21).tiles.length, 0); });
+test('a double-decker carries twice the riders and changes no routes, on every world', () => {
+  for (const world of ['titan', 'moon', 'europa']) { const { c } = play(5, 'passenger', 6, { world }); let i = 0; c.jam.forEach((v, k) => { if (v < 100 && v > (c.jam[i] < 100 ? c.jam[i] : 0)) i = k; });
+    const was = c.jam[i], riders = c.riders[i], mean = c.jamMean; assert.ok(was > 20, world + ' ' + was); put(c, 'double', i % S.N, i / S.N | 0); assert.equal(c.riders[i], riders); assert.ok(Math.abs(c.jam[i] - was / 2) < .01); assert.ok(c.jamMean < mean);
+    assert.equal(c.road[i], 2); const d = City.load(JSON.parse(JSON.stringify(c.save()))); assert.equal(d.road[i], 2); run(c, 6); run(d, 6); assert.deepEqual(d.save(), c.save()); } });
+test('clearing takes both levels away, and neglect takes the upper one first', () => {
+  const c = starter(), i = at(30, 21); put(c, 'double', 24, 21, 45, 21); put(c, 'clear', 30, 21); assert.equal(c.road[i], 0);
+  c.fund.road = 0; let one = 0; for (let m = 0; m < 200 && !one; m++) { const was = [...c.road]; c.month(); c.road.forEach((r, k) => { assert.ok(was[k] - r <= 1); if (was[k] === 2 && r === 1) one++; }); } assert.ok(one > 0); });

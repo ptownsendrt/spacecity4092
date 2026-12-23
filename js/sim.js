@@ -83,7 +83,9 @@ const FUN_FROM = 500, TICKET = .066;      // residents needed before entertainme
    simply misses the benefits, so nothing gets worse for a city that has not built them. */
 const CIVIC = { learn: .04, heal: .06, high: .85, clean: .25, pays: 1.4, calm: 12, births: .002, from: 800 };      // monthly steps; the share of industry a fully educated city turns high-tech, what is left of its pollution and what it pays; crime taken away; extra births; residents before the city asks
 const FUND = { road: 100, security: 100, rescue: 100, school: 100, hospital: 100 };
+const TRACK = 9;         // riders on one level of a well-kept monorail for each point of crowding, 0 to 100
 const HEAT_REACH = 4;      // how many tiles a heat pipe warms on each side, corners included
+const DOUBLE = 2;       // a double-decker costs this many times as much as the monorail under it, on top of what that cost
 const PRICE = { road: 10, bridge: 60, wire: 5, wireLake: 25, pipe: 4, pipeLake: 20, zone: 10, crag: 25, clear: 3 };
 const LOAN = { amount: 10000, monthly: 500, months: 24, max: 3 };
 const RANKS = [[0, 'Outpost'], [500, 'Settlement'], [2000, 'Town'], [8000, 'City'], [25000, 'Capital'], [60000, 'Metropolis']];
@@ -166,7 +168,8 @@ class City {
     this.learning = this.health = 0;     // how educated and how healthy the residents are, from 0 to 1
     this.loans = [];
     this.terr = new Uint8Array(NN); this.zone = new Uint8Array(NN); this.lvl = new Uint8Array(NN);
-    this.road = new Uint8Array(NN); this.wire = new Uint8Array(NN);
+    this.road = new Uint8Array(NN);      // levels of monorail: 0, 1, or 2 for a double-decker
+    this.wire = new Uint8Array(NN);
     this.pipe = new Uint8Array(NN);      // heat pipes, underground, so they can pass below anything
     this.anc = new Int16Array(NN);       // 1 + index of the top corner of a merged 2x2 building
     this.st = new Int16Array(NN);        // 1 + index into structs
@@ -270,7 +273,7 @@ class City {
         else if (!this.empty(i)) no('Something is in the way');
         else if (this.terr[i] === CRAG && !S.rank) p.cost += PRICE.crag;
       }
-    } else if (tool === 'road' || tool === 'wire' || tool === 'pipe') {
+    } else if (tool === 'road' || tool === 'double' || tool === 'wire' || tool === 'pipe') {
       const path = [], dx = Math.sign(x1 - x0), dy = Math.sign(y1 - y0);
       const wide = Math.abs(x1 - x0) >= Math.abs(y1 - y0);
       let x = x0, y = y0; path.push(at(x, y));
@@ -282,6 +285,9 @@ class City {
           if (this.road[i]) continue;
           if (this.st[i] || this.lvl[i]) { no('Something is in the way'); continue; }
           p.cost += this.terr[i] === LAKE ? PRICE.bridge : PRICE.road + (this.terr[i] === CRAG ? PRICE.crag : 0);
+        } else if (tool === 'double') {      // a second level over monorail that is already there
+          if (this.road[i] !== 1) continue;
+          p.cost += DOUBLE * (this.terr[i] === LAKE ? PRICE.bridge : PRICE.road);
         } else if (tool === 'pipe') {
           if (this.pipe[i]) continue;
           p.cost += this.terr[i] === LAKE ? PRICE.pipeLake : PRICE.pipe;
@@ -291,6 +297,7 @@ class City {
         }
         p.tiles.push(i);
       }
+      if (tool === 'double' && !p.tiles.length) no(path.some(i => this.road[i]) ? 'Already double-decker' : 'Drag along a monorail to upgrade it');
     } else {
       const z = { hab: HAB, com: COM, ind: IND }[tool];
       for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) {
@@ -325,6 +332,7 @@ class City {
     } else for (const i of p.tiles) {
       if (p.tool === 'clear') { this.wipe(i); continue; }
       if (p.tool === 'pipe' || p.tool === 'unpipe') { this.pipe[i] = p.tool === 'pipe' ? 1 : 0; continue; }
+      if (p.tool === 'double') { this.road[i] = 2; continue; }
       if (this.terr[i] === CRAG) this.terr[i] = PLAIN;
       if (p.tool === 'road') { this.road[i] = 1; this.zone[i] = this.lock[i] = 0; }
       else if (p.tool === 'wire') this.wire[i] = 1;
@@ -514,7 +522,7 @@ class City {
   techShare() { let n = 0, t = 0; for (let i = 0; i < NN; i++) if (this.zone[i] === IND && this.lvl[i]) { n++; if (this.tech(i)) t++; } return n ? t / n : 0; }
 
   traffic() {
-    const load = new Float32Array(NN), starts = [];
+    const load = this.riders = new Float32Array(NN), starts = [];
     for (let i = 0; i < NN; i++) if (this.lvl[i] && this.zone[i] !== HAB && this.access[i] >= 0) starts.push(this.access[i]);
     const work = this.routes(starts);
     this.commute = new Float32Array(NN);
@@ -531,7 +539,7 @@ class City {
     for (const s of this.structs) if (s && s.crowd) walk(s.road, this.toPort, s.crowd * .04); else if (s && s.people && s.road >= 0) walk(s.road, this.toPort, s.people * .03);
     const wear = .6 + .4 * this.fund.road / 100;
     this.jam = new Float32Array(NN); let sum = 0, cnt = 0;
-    for (let i = 0; i < NN; i++) if (this.road[i]) { this.jam[i] = clamp(load[i] / (9 * wear), 0, 100); if (load[i]) { sum += this.jam[i]; cnt++; } }
+    for (let i = 0; i < NN; i++) if (this.road[i]) { this.jam[i] = clamp(load[i] / (TRACK * this.road[i] * wear), 0, 100); if (load[i]) { sum += this.jam[i]; cnt++; } }
     this.jamMean = cnt ? sum / cnt : 0;
   }
 
@@ -645,7 +653,7 @@ class City {
     }
     for (const s of this.structs) if (s && s.people) inc[HAB] += s.people * (.5 + this.value[at(s.x, s.y)] / 100) * this.tax[HAB] / 100 * 4.4;
     const L = { hab: inc[HAB], com: inc[COM], ind: inc[IND], road: 0, port: 0, power: 0, heat: 0, security: 0, rescue: 0, school: 0, hospital: 0, dome: 0, venues: 0, tickets: Math.round(this.visitors * TICKET), admin: 0, loan: 0 };
-    let r = 0; for (let i = 0; i < NN; i++) if (this.road[i]) r += this.terr[i] === LAKE ? 1.6 : .4;
+    let r = 0; for (let i = 0; i < NN; i++) if (this.road[i]) r += (this.terr[i] === LAKE ? 1.6 : .4) * this.road[i];
     L.road = r * this.fund.road / 100;
     for (const s of this.structs) if (s) {
       const S = STRUCTS[s.type];
@@ -675,7 +683,7 @@ class City {
     this.waiting = Math.min(this.waiting * .9 + landed, this.portSettlers * 5 + this.pop * .02);
     this.last = { arrivals: Math.round(this.moved.in), departures: Math.round(this.moved.out), income: L.income, spending: L.spending, lines: L };
     this.moved = { in: 0, out: 0 };
-    if (this.fund.road < 75) for (let i = 0; i < NN; i++) if (this.road[i] && this.rand() < (75 - this.fund.road) / 75 * .004) { this.road[i] = 0; this.tell('worn', 'Neglected monorail track is breaking apart. Raise monorail funding.', 6, i); }
+    if (this.fund.road < 75) for (let i = 0; i < NN; i++) if (this.road[i] && this.rand() < (75 - this.fund.road) / 75 * .004) { this.road[i]--; this.tell('worn', 'Neglected monorail track is breaking apart. Raise monorail funding.', 6, i); }
     this.breach();
     const was = this.boom, young = this.pop < 800;
     this.trend = clamp(this.trend * .93 + (this.rand() - .5) * .1, -.09, .09);
@@ -736,7 +744,7 @@ class City {
       if (d > .4 && bare(IND) < 4) add('wantI', 43, 'Industry wants room to grow. Zone more industry.');
       if (this.mean.dirt > 28) add('dirt', 30 + this.mean.dirt * .5, 'Homes are choking on pollution. Keep industry away from habitat.');
       if (this.mean.crime > 30) add('crime', 30 + this.mean.crime * .5, 'Crime is rising. Build a security post.');
-      if (this.jamMean > 45) add('jam', 20 + this.jamMean * .5, 'The monorail is packed. Build a second line.');
+      if (this.jamMean > 45) { let top = 0, most = 0; for (let i = 0; i < NN; i++) if (this.road[i] && this.riders[i] / this.road[i] > most) { most = this.riders[i] / this.road[i]; top = i; } add('jam', 20 + this.jamMean * .5, 'The monorail is packed. Upgrade the busiest stretches to double-decker, or bring jobs closer to homes.', top); }
       if (this.mean.value < 30 && this.pop > 800) add('value', 35, 'Land value is low, so buildings stay small. Parks and ' + WORLDS[this.world].words.near + ' raise it.');
       const shut = this.structs.find(s => s && (STRUCTS[s.type].fun || STRUCTS[s.type].teach || STRUCTS[s.type].heal) && (!s.on || s.road < 0));
       if (shut) add('shut', 41, `The ${STRUCTS[shut.type].name.toLowerCase()} is closed. It needs ${shut.on ? 'a monorail to the spaceport within 3 tiles' : 'power'}.`, at(shut.x, shut.y));
@@ -800,6 +808,6 @@ class City {
   }
 }
 
-root.Sim = { City, N, NN, STRUCTS, WORLDS, PRICE, HEAT_REACH, LOAN, RANKS, REWARDS, ARCOLOGY_TAX, HOLDS, HAB, COM, IND, PLAIN, LAKE, CRAG, at, inside, SIDES, pick, mix, edge, FUN_FROM, TICKET, CIVIC, DESIGNS, TICKS_PER_MONTH };
+root.Sim = { City, N, NN, STRUCTS, WORLDS, PRICE, DOUBLE, TRACK, HEAT_REACH, LOAN, RANKS, REWARDS, ARCOLOGY_TAX, HOLDS, HAB, COM, IND, PLAIN, LAKE, CRAG, at, inside, SIDES, pick, mix, edge, FUN_FROM, TICKET, CIVIC, DESIGNS, TICKS_PER_MONTH };
 if (typeof module !== 'undefined') module.exports = root.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

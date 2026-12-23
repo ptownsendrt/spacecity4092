@@ -31,6 +31,9 @@ and do the same. A building keeps its design as `look`, 0 to 2; a building with 
 A right click on a building locks it at its size (`City.toggleLock()`). `lock` in the save holds the largest level each plot may
 reach, 0 or missing for no lock.
 
+`road` in the save holds the levels of monorail on each tile: 0, 1, or 2 for a double-decker, which has twice the capacity and upkeep. The
+upgrade costs `DOUBLE` times a new line. `Art.rail2()` paints it, and trains run on both levels.
+
 `View.focus` is the kind of building being placed, from `View.kin()`. `spotlight()` in `js/view.js` dims the city and lights up the ones it
 already has. The Crime layer lights up the security posts the same way, without dimming.
 
