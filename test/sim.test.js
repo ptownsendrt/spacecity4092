@@ -65,3 +65,14 @@ test('venues need power and a monorail, please residents and sell tickets', () =
 test('parks lift land value, and bigger ones reach further', () => {
   const gain = (t, d) => { const c = flat(); put(c, 'frontier', 5, 5); c.funds = 1e5; const n = S.STRUCTS[t].size, i = at(40 + n + d, 41), was = c.value[i]; put(c, t, 40, 40); return c.value[i] - was; };
   assert.ok(gain('garden', 0) > 5); assert.ok(gain('grand', 5) > 5, 'grand ' + gain('grand', 5)); assert.ok(gain('grand', 5) > gain('garden', 5) + 4); });
+test('each world has its own plants, and refuses the others', () => {
+  for (const [w, yes, no] of [['titan', ['turbine', 'methane'], ['solar', 'fission']], ['moon', ['solar', 'fission'], ['turbine', 'methane']], ['europa', ['solar', 'fission'], ['turbine', 'methane']]]) {
+    const c = new City(3, 'x', w); c.terr.fill(0); c.refresh(); put(c, 'frontier', 5, 5); let x = 20; for (const t of yes) { const was = c.mwMade; put(c, t, x += 5, 20); assert.equal(c.mwMade - was, c.mwOf(t)); } for (const t of no) assert.match(c.plan(t, 50, 50).why, /Not available/); for (const t of ['orbital', 'fusion', 'heat']) assert.ok(c.has(t)); }
+  const mw = w => new City(3, 'x', w).mwOf('solar'); assert.ok(mw('moon') > mw('europa') && mw('europa') > 0); assert.throws(() => new City(1, 'x', 'mars')); assert.throws(() => new City(1, 'x', 'constructor')); });
+test('the Moon and Europa have room to build and can support a city from every spaceport', () => {
+  for (const world of ['moon', 'europa']) for (const [seed, port] of [[2, 'frontier'], [9, 'cargo'], [31, 'passenger']]) { const t = new City(seed, 'x', world).terr, n = [0, 0, 0]; t.forEach(k => n[k]++); assert.ok(n[0] > NN * .7 && n[1] > NN * .1 && n[2] > NN * .02, world + ' ' + n);
+    const { c } = play(seed, port, 6, { world }); assert.ok(c.pop > 1200 && c.funds > 0, `${world} ${seed} ${port} pop ${c.pop} funds ${c.funds}`); } });
+test('a save remembers its world, and saves from before worlds open on Titan as they were', () => {
+  for (const w of ['moon', 'europa']) { const c = play(9, 'frontier', 3, { world: w }).c, d = City.load(JSON.parse(JSON.stringify(c.save()))); assert.equal(d.world, w); assert.equal(c.save().v, 3); run(c, 12); run(d, 12); assert.deepEqual(d.save(), c.save()); assert.throws(() => City.load({ ...c.save(), world: 'mars' })); }
+  const t = starter().save(); assert.equal(t.v, 2); assert.equal('world' in t, false); assert.equal(City.load(t).world, 'titan');
+  const old = new City(5).terr; assert.equal(require('node:crypto').createHash('sha1').update(old).digest('hex'), 'cd3523d10a403f82334bb80eb60ffb833612444e'); });

@@ -182,7 +182,7 @@ Object.assign(Art, {
   SMOKE: { 4: { 0: [.34, .28, 78], 3: [.6, .6, 62], 4: [.3, .24, 60], 10: [1, 1, 46], 11: [1.72, .5, 60] }, 5: { 0: [.36, .24, 104], 1: [.36, .26, 112], 3: [1.72, .5, 70], 4: [.3, .24, 84], 10: [.42, .42, 80], 11: [1.72, .5, 84] } },
   variants(z, lvl) { return (lvl < 4 ? small[z][lvl - 1] : large[z][lvl - 4]).length; },
   kit: { small, large, structs, lot, pad, door, tower, HWIN, WARM, CWIN, COOL, IWIN, C: { LIT, GLASS, ICE, BONE, SLATE, BLUE, DEEP, SKYB, OCHRE, RUST, CORAL, PLATE, DUSK, TEAL, COPPER, STEEL } },
-  struct(type) { const [h, f] = structs[type]; return sprite('s' + type, Sim.STRUCTS[type].size, h, f, false, Art.LIVERY[{ frontier: 'orange', cargo: 'tank', passenger: 'azure', turbine: 'red', methane: 'works', heat: 'orange', orbital: 'azure', fusion: 'teal', security: 'azure', rescue: 'red' }[type] || 'ice'], type === 'security' || type === 'rescue'); },
+  struct(type) { const [h, f] = structs[type]; return sprite('s' + type, Sim.STRUCTS[type].size, h, f, false, Art.LIVERY[{ frontier: 'orange', cargo: 'tank', passenger: 'azure', turbine: 'red', solar: 'azure', fission: 'slab', methane: 'works', heat: 'orange', orbital: 'azure', fusion: 'teal', security: 'azure', rescue: 'red' }[type] || 'ice'], type === 'security' || type === 'rescue'); },
   zone(z) { return sprite('z' + z, 1, 6, p => { p.flat(.04, .04, .96, .96, ZONE[z] + '55', 0, ZONE[z], 1.2); for (const [u, v] of [[.08, .08], [.92, .08], [.08, .92], [.92, .92]]) { p.line([p.at(u, v), p.at(u, v, 4)], '#fff0d6', .8); p.lamp(u, v, 4, ZONE[z], .8); } }); },
   wire(mask, over) {       // over: carried across a monorail tube
     return sprite('w' + mask + (over ? 'o' : ''), 1, 32, p => {
@@ -192,15 +192,17 @@ Object.assign(Art, {
   },
   /* ice peaks: size 0 to 2 grows toward the middle of a range */
   crag(size, v) {
-    return sprite(`c${size}${v % 9}`, 1, 28 + size * 24, p => { const r = p.r, col = ['#cfa67e', '#dcb78f', '#c0926f', '#d3ad88', '#c79a78'][v % 5], big = .55 + r() * .75, n = size ? 2 : 3;
+    const K = Art.look; if (K.hill) return K.hill(size, v); const [cols, cap, capShade, edge] = K.crag;
+    return sprite(`c${K.id}${size}${v % 9}`, 1, 28 + size * 24, p => { const r = p.r, col = cols[v % 5], big = .55 + r() * .75, n = size ? 2 : 3;
       for (let i = 0; i < n; i++) { const u = .5 + (r() - .5) * (size ? .34 : .5), w = .3 + i * .26 + (size ? (r() - .5) * .16 : 0), h = (size ? (20 + size * 15) * big : 8 + r() * 10) * (1 - i * .34) * (.8 + r() * .4), s = size ? .5 : .22 + r() * .08, T = p.at(u, w - .1, h), A = p.at(u - s * .8, w + s * .55), B = p.at(u + .05, w + s * .8), C = p.at(u + s * .8, w - s * .5), m = (a, b, t, j = 0) => [a[0] + (b[0] - a[0]) * t + j, a[1] + (b[1] - a[1]) * t];
         p.poly([A, m(A, T, .5, -2), T, m(T, B, .5, 1.5), B], tone(col, .2)); p.poly([B, m(T, B, .5, 1.5), T, m(T, C, .5, 2.5), C], tone(col, -.42));
-        p.poly([m(A, T, .5, -2), T, m(T, B, .5, 1.5), m(A, B, .45)], tone(col, .42)); p.poly([m(B, C, .5), m(T, C, .5, 2.5), C], tone(col, -.55)); p.poly([m(T, A, .3, -1), T, m(T, B, .26, 1), m(T, B, .4, -1.6)], '#fff3dd'); p.poly([m(T, B, .26, 1), T, m(T, C, .24, 1)], tone('#e6c9ab', -.16));
-        for (let k = 0; k < 3; k++) { const t = .35 + r() * .5; p.line([m(T, A, t), m(T, B, t + .08)], tone(col, -.12), .5); } p.line([m(A, T, .5, -2), T], '#fffaf0', .8); }
-      for (let i = 0; i < 4; i++) { const q = p.at(.15 + r() * .7, .7 + r() * .25), w = 1.5 + r() * 2; p.poly([[q[0] - w, q[1]], [q[0] - w * .3, q[1] - w * 1.3], [q[0] + w, q[1]]], tone(col, .15)); } });
+        p.poly([m(A, T, .5, -2), T, m(T, B, .5, 1.5), m(A, B, .45)], tone(col, .42)); p.poly([m(B, C, .5), m(T, C, .5, 2.5), C], tone(col, -.55)); p.poly([m(T, A, .3, -1), T, m(T, B, .26, 1), m(T, B, .4, -1.6)], cap); p.poly([m(T, B, .26, 1), T, m(T, C, .24, 1)], tone(capShade, -.16));
+        for (let k = 0; k < 3; k++) { const t = .35 + r() * .5; p.line([m(T, A, t), m(T, B, t + .08)], tone(col, -.12), .5); } p.line([m(A, T, .5, -2), T], edge, .8); }
+      for (let i = 0; i < 4; i++) { const q = p.at(.15 + r() * .7, .7 + r() * .25), w = 1.5 + r() * 2; p.poly([[q[0] - w, q[1]], [q[0] - w * .3, q[1] - w * 1.3], [q[0] + w, q[1]]], tone(col, .15)); } }, false, K.id ? { map: {} } : null);
   },
   /* loose detail on open ice. Kinds 0 to 5 are rocks, shards, a vent, a pool, ripples and old probe wreckage */
   decor(kind, v) {
+    if (Art.look.decor) return Art.look.decor(kind, v);
     return sprite(`d${kind}${v % 3}`, 1, 20, p => { const r = p.r, rock = (u, w, s, c) => { const [x, y] = p.at(u, w); p.poly([[x - s, y], [x - s * .7, y - s * .7], [x - s * .1, y - s], [x + s * .3, y + s * .25]], tone(c, .3)); p.poly([[x + s * .3, y + s * .25], [x - s * .1, y - s], [x + s * .7, y - s * .6], [x + s, y - s * .05]], tone(c, -.42)); };
       if (kind === 0) for (let i = 0; i < 5; i++) rock(.2 + r() * .6, .15 + i * .16, 1.8 + r() * 4, r() < .5 ? '#a87858' : '#c79a78');
       if (kind === 1) for (let i = 0; i < 4; i++) { const [x, y] = p.at(.28 + r() * .44, .25 + i * .15), h = 6 + r() * 10, k = (r() - .5) * 6; p.poly([[x - 2.4, y], [x + k, y - h], [x + .4, y + 1]], '#f5e3cd'); p.poly([[x + .4, y + 1], [x + k, y - h], [x + 2.6, y]], '#b18a7e'); }

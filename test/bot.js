@@ -2,7 +2,7 @@
 const S = require('../js/sim.js'); const { City, at, inside, N } = S;
 const tryB = (c, t, ...a) => { const p = c.plan(t, ...a); return p.ok && c.build(p); };
 function play(seed, port, years, o = {}) {
-  const c = new City(seed); let spot;
+  const c = new City(seed, undefined, o.world); let spot;
   // the start nearest the middle with the most dry land
   let best = -1;
   for (let y = 20; y < N - 28; y++) for (let x = 20; x < N - 28; x++) { if (!c.plan(port, x, y).ok) continue; let n = 0; for (let b = -8; b < 16; b++) for (let a = -8; a < 16; a++) if (inside(x + a, y + b) && c.terr[at(x + a, y + b)] === 0) n++; if (n > best) { best = n; spot = [x, y]; } }
@@ -20,7 +20,7 @@ function play(seed, port, years, o = {}) {
       for (const r of [[x, y, x + 7, y], [x, y + 7, x + 7, y + 7], [x, y, x, y + 7], [x + 7, y, x + 7, y + 7]]) { for (let q = 0; q <= 7; q++) tryB(c, 'road', r[0] + (r[2] > r[0] ? q : 0), r[1] + (r[3] > r[1] ? q : 0)); }
       if (!o.cold && c.structs.some(s => s && s.type === 'heat')) { tryB(c, 'pipe', x, y + 3, x + 7, y + 3); tryB(c, 'pipe', x + 3, y, x + 3, y + 7); }
       tryB(c, 'wire', x, y + 3, x + 7, y + 3); tryB(c, 'wire', x + 3, y, x + 3, y + 7);
-      if (tool === 'plant') { const t = c.funds > 30000 ? 'fusion' : 'methane'; let near = -1, far = 1e9; for (let q = 0; q < N * N; q++) if (c.powered[q]) { const d = Math.abs(q % N - x - 1) + Math.abs((q / N | 0) - y - 1); if (d < far) { far = d; near = q; } }
+      if (tool === 'plant') { const t = c.funds > 30000 ? 'fusion' : c.has('methane') ? 'methane' : 'fission'; let near = -1, far = 1e9; for (let q = 0; q < N * N; q++) if (c.powered[q]) { const d = Math.abs(q % N - x - 1) + Math.abs((q / N | 0) - y - 1); if (d < far) { far = d; near = q; } }
         if (tryB(c, t, x + 1, y + 1)) plants++; tryB(c, 'wire', x + 1, y + 5, x + 6, y + 5); if (near >= 0) tryB(c, 'wire', near % N, near / N | 0, x + 1, y + 1); return; }      // joined to the grid that is already there
       if (bare) { tryB(c, tool, x + 4, y + 1, x + 6, y + 6); tryB(c, tool, x + 1, y + 4, x + 3, y + 6); return; }
       n++; if (n % 6 === 2) { tryB(c, 'security', x + 1, y + 1); tryB(c, 'rescue', x + 5, y + 5); }

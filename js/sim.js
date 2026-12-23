@@ -6,7 +6,7 @@ const N = 96, NN = N * N;
 const OLD = 64, EDGE = (N - OLD) / 2;       // maps were 64 wide at first; those cities now sit in the middle of a bigger one
 const PLAIN = 0, LAKE = 1, CRAG = 2;
 const HAB = 1, COM = 2, IND = 3;
-const TICKS_PER_MONTH = 4, SAVE_VERSION = 2;
+const TICKS_PER_MONTH = 4, SAVE_VERSION = 2, WORLD_SAVE = 3;      // cities on worlds other than Titan save as version 3, so an older copy of the game refuses them instead of opening them as Titan
 
 /* People living in, or jobs provided by, one tile at each building level.
    Levels 4 and 5 are 2x2 buildings; the figure is still per tile. */
@@ -20,7 +20,9 @@ const STRUCTS = {
   cargo:     { name: 'Cargo port', group: 'port', size: 4, cost: 6000, upkeep: 70, settlers: 60, freight: 900, dirt: 26, uses: 2 },
   passenger: { name: 'Passenger terminal', group: 'port', size: 4, cost: 9000, upkeep: 150, settlers: 160, freight: 80, dirt: 4, uses: 3 },
   turbine:   { name: 'Wind turbine', group: 'power', size: 1, cost: 500, upkeep: 4, mw: 5, dirt: 0 },
+  solar:     { name: 'Solar farm', group: 'power', size: 2, cost: 1200, upkeep: 8, mw: 16, dirt: 0 },      // each world sets its own mw, see WORLDS
   methane:   { name: 'Methane plant', group: 'power', size: 3, cost: 3000, upkeep: 60, mw: 70, dirt: 44 },
+  fission:   { name: 'Fission plant', group: 'power', size: 3, cost: 3000, upkeep: 60, mw: 70, dirt: 44 },
   orbital:   { name: 'Orbital solar', group: 'power', size: 3, cost: 8000, upkeep: 140, mw: 200, dirt: 0 },
   fusion:    { name: 'Fusion reactor', group: 'power', size: 4, cost: 15000, upkeep: 260, mw: 420, dirt: 0 },
   heat:      { name: 'Heat plant', group: 'heat', size: 2, cost: 1500, upkeep: 45, uses: 4, heat: 600, dirt: 5 },
@@ -54,6 +56,14 @@ const STRUCTS = {
   soccer:     { name: 'Soccer stadium', group: 'fun', size: 4, cost: 7600, upkeep: 180, uses: 2.5, fun: 3900 },
   basketball: { name: 'Basketball arena', group: 'fun', size: 3, cost: 5000, upkeep: 120, uses: 2, fun: 2700 },
   kickball:   { name: 'Kickball field', group: 'fun', size: 3, cost: 2600, upkeep: 60, uses: .8, fun: 1300, green: .3 },
+};
+/* The worlds a city can stand on. The rules are the same everywhere except for what is listed here: which plants cannot
+   be built, how much a solar farm gives, and what the ground is called. The tile kinds stay PLAIN, LAKE and CRAG on every
+   world: LAKE is land too low or too weak to build on, which people like to live beside. */
+const WORLDS = {
+  titan:  { name: 'Titan', on: 'Titan', without: ['solar', 'fission'], words: { plain: 'Open ice', lake: 'Methane lake', crag: 'Ice crag', block: 'Cannot build on methane', near: 'lakeside land', site: 'Level ice near a lake' } },
+  moon:   { name: 'The Moon', on: 'the Moon', without: ['turbine', 'methane'], solar: 16, words: { plain: 'Open ground', lake: 'Deep crater', crag: 'Rocky hill', block: 'Too deep to build in', near: 'land beside a crater', site: 'Level ground near a crater' } },
+  europa: { name: 'Europa', on: 'Europa', without: ['turbine', 'methane'], solar: 10, words: { plain: 'Open ice', lake: 'Thin ice', crag: 'Ice ridge', block: 'The ice is too thin to build on', near: 'land beside thin ice', site: 'Level ice near the blue thin ice' } },
 };
 const FUN_FROM = 500, TICKET = .066;      // residents needed before entertainment opens, and what each happy one spends a month
 const HEAT_REACH = 4;      // how many tiles a heat pipe warms on each side, corners included
@@ -122,7 +132,9 @@ function unpack(text, arr) {
 }
 
 class City {
-  constructor(seed = 1, name = 'New Meridian') {
+  constructor(seed = 1, name = 'New Meridian', world = 'titan') {
+    if (!Object.hasOwn(WORLDS, world)) throw new Error('Unknown world');
+    this.world = world;
     this.seed = this.rng = seed >>> 0; this.name = name;
     this.funds = 20000; this.tick = 0;
     this.tax = [0, 7, 7, 7];
@@ -147,7 +159,11 @@ class City {
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   }
 
+  has(type) { return !WORLDS[this.world].without.includes(type); }      // can this be built on this world?
+  mwOf(type) { return type === 'solar' ? WORLDS[this.world].solar || 0 : STRUCTS[type].mw || 0; }
+
   makeTerrain() {
+    if (this.world === 'moon') return this.makeMoon();
     const noise = (cell) => {
       const g = Math.ceil(N / cell) + 2, v = Array.from({ length: g * g }, () => this.rand());
       return (x, y) => {
@@ -163,14 +179,42 @@ class City {
       k[at(x, y)] = d(x, y) * .6 + e(x, y) * .4;
     }
     const cut = (arr, q) => Float32Array.from(arr).sort()[Math.floor(q * NN)];
-    const lake = cut(h, .17), crag = cut(k, .93);
+    const icy = this.world === 'europa';
+    if (icy) for (let i = 0; i < NN; i++) k[i] = 1 - Math.abs(k[i] - .5);      // long narrow ridges in place of round hills
+    const lake = cut(h, icy ? .11 : .17), crag = cut(k, icy ? .94 : .93);
     for (let i = 0; i < NN; i++) this.terr[i] = h[i] < lake ? LAKE : k[i] > crag ? CRAG : PLAIN;
+    if (icy) { this.channel(); this.channel(true); return; }      // two cracks cross the ice
     // one methane river across the map
     let x = 8 + this.rand() * (N - 16), drift = 0;
     for (let y = 0; y < N; y++) {
       drift = clamp(drift + (this.rand() - .5) * .7, -1, 1); x = clamp(x + drift, 2, N - 4);
       for (let w = 0; w < 2; w++) this.terr[at((x | 0) + w, y)] = LAKE;
     }
+  }
+
+  /* a winding channel two tiles wide, from the top of the map to the bottom, or from side to side */
+  channel(across) {
+    let x = 8 + this.rand() * (N - 16), drift = (this.rand() - .5) * 1.4;
+    for (let y = 0; y < N; y++) {
+      drift = clamp(drift + (this.rand() - .5) * .5, -1, 1); x = clamp(x + drift, 2, N - 4);
+      for (let w = 0; w < 2; w++) this.terr[across ? at(y, (x | 0) + w) : at((x | 0) + w, y)] = LAKE;
+    }
+  }
+  /* craters of every size with a few hills on their rims, and one old lava channel */
+  makeMoon() {
+    let low = 0; const rims = [];
+    while (low < NN * .13) {
+      const r = 1.3 + this.rand() ** 2.2 * 6.2, cx = this.rand() * N, cy = this.rand() * N, a = this.rand() * 6.283, b = this.rand() * 6.283;
+      if (r > 3) rims.push([cx, cy, r, a]);
+      for (let y = Math.max(0, cy - r - 1 | 0); y < Math.min(N, cy + r + 2); y++) for (let x = Math.max(0, cx - r - 1 | 0); x < Math.min(N, cx + r + 2); x++) {
+        const t = Math.atan2(y + .5 - cy, x + .5 - cx), edge = r * (1 + .07 * Math.sin(3 * t + a) + .05 * Math.sin(5 * t + b));
+        if (Math.hypot(x + .5 - cx, y + .5 - cy) < edge && this.terr[at(x, y)] !== LAKE) { this.terr[at(x, y)] = LAKE; low++; }
+      }
+    }
+    const hill = (u, v, r) => { for (let y = Math.max(0, v - r | 0); y < Math.min(N, v + r + 1); y++) for (let x = Math.max(0, u - r | 0); x < Math.min(N, u + r + 1); x++) if (Math.hypot(x + .5 - u, y + .5 - v) < r * (.75 + this.rand() * .35) && this.terr[at(x, y)] === PLAIN) this.terr[at(x, y)] = CRAG; };
+    for (const [cx, cy, r, a] of rims) for (let k = 0; k < 3; k++) { const t = a + k * .45; hill(cx + Math.cos(t) * (r + 1.6), cy + Math.sin(t) * (r + 1.6), 1.2 + this.rand() * 1.2); }
+    for (let k = 0; k < 26; k++) hill(this.rand() * N, this.rand() * N, 1 + this.rand() * 2.2);
+    this.channel();
   }
 
   /* ---- building ---- */
@@ -183,6 +227,7 @@ class City {
     const p = { tool, tiles: [], cost: 0, ok: true, why: '' };
     const no = why => { p.ok = false; p.why = why; return p; };
     const S = STRUCTS[tool];
+    if (S && !this.has(tool)) return no(`Not available on ${WORLDS[this.world].on}`);
     if (!this.hasPort() && (!S || S.group !== 'port')) return no('Build a spaceport first');
     if (S && S.group === 'fun' && !this.funOpen()) return no(`Opens at ${FUN_FROM} residents`);
     if (S) {
@@ -190,7 +235,7 @@ class City {
       for (let y = y0; y < y0 + S.size; y++) for (let x = x0; x < x0 + S.size; x++) {
         if (!inside(x, y)) { no('Off the edge of the map'); continue; }
         const i = at(x, y); p.tiles.push(i);
-        if (this.terr[i] === LAKE) no('Cannot build on methane');
+        if (this.terr[i] === LAKE) no(WORLDS[this.world].words.block);
         else if (!this.empty(i)) no('Something is in the way');
         else if (this.terr[i] === CRAG) p.cost += PRICE.crag;
       }
@@ -337,7 +382,7 @@ class City {
     this.mwMade = 0; this.mwWanted = 0; this.dark = 0;
     for (let i = 0; i < NN; i++) this.mwWanted += this.uses(i);
     const plants = new Map();
-    this.structs.forEach((s, k) => { if (s && STRUCTS[s.type].mw) { plants.set(k + 1, STRUCTS[s.type].mw); this.mwMade += STRUCTS[s.type].mw; } });
+    this.structs.forEach((s, k) => { const mw = s && this.mwOf(s.type); if (mw) { plants.set(k + 1, mw); this.mwMade += mw; } });
     for (const s of this.structs) {
       if (!s || !STRUCTS[s.type].mw || seen[at(s.x, s.y)]) continue;
       const grid = [], found = new Set(); let first = at(s.x, s.y);
@@ -614,7 +659,7 @@ class City {
       if (this.mean.dirt > 28) add('dirt', 30 + this.mean.dirt * .5, 'Homes are choking on pollution. Keep industry away from habitat.');
       if (this.mean.crime > 30) add('crime', 30 + this.mean.crime * .5, 'Crime is rising. Build a security post.');
       if (this.jamMean > 45) add('jam', 20 + this.jamMean * .5, 'The monorail is packed. Build a second line.');
-      if (this.mean.value < 30 && this.pop > 800) add('value', 35, 'Land value is low, so buildings stay small. Parks and lakeside land raise it.');
+      if (this.mean.value < 30 && this.pop > 800) add('value', 35, 'Land value is low, so buildings stay small. Parks and ' + WORLDS[this.world].words.near + ' raise it.');
       const shut = this.structs.find(s => s && STRUCTS[s.type].fun && (!s.on || s.road < 0));
       if (shut) add('shut', 41, `The ${STRUCTS[shut.type].name.toLowerCase()} is closed. It needs ${shut.on ? 'a monorail to the spaceport within 3 tiles' : 'power'}.`, at(shut.x, shut.y));
       if (this.pop > 1200 && this.joy < .35) add('fun', 34, 'Residents are bored. Build them more places to go under Entertainment.');
@@ -630,7 +675,7 @@ class City {
 
   /* ---- saving ---- */
   save() {
-    const o = { v: SAVE_VERSION };
+    const o = this.world === 'titan' ? { v: SAVE_VERSION } : { v: WORLD_SAVE, world: this.world };
     for (const k of ['seed', 'rng', 'name', 'funds', 'tick', 'tax', 'fund', 'loans', 'waiting', 'history', 'log', 'told', 'rank', 'last', 'moved', 'boom', 'trend']) o[k] = this[k];
     o.structs = this.structs.map(s => s && { type: s.type, x: s.x, y: s.y });
     for (const k of ['terr', 'zone', 'lvl', 'road', 'wire', 'anc', 'st']) o[k] = pack(this[k]);
@@ -659,8 +704,8 @@ class City {
   }
   static load(o) {
     if (o && o.v === 1) o = City.enlarge(o);
-    if (!o || o.v !== SAVE_VERSION) throw new Error('Unknown save');
-    const c = new City(o.seed, o.name);
+    if (!o || o.v !== SAVE_VERSION && o.v !== WORLD_SAVE) throw new Error('Unknown save');
+    const c = new City(o.seed, o.name, o.v === WORLD_SAVE ? o.world : 'titan');      // every city from before there were other worlds is on Titan
     for (const k of ['terr', 'zone', 'lvl', 'road', 'wire', 'anc', 'st']) unpack(o[k], c[k]);
     for (const k of ['rng', 'funds', 'tick', 'tax', 'fund', 'loans', 'waiting', 'history', 'log', 'told', 'rank', 'last', 'moved', 'boom', 'trend', 'structs']) c[k] = JSON.parse(JSON.stringify(o[k]));
     unpack(o.value, c.value); if (o.pipe) unpack(o.pipe, c.pipe);      // saves from before heating have no pipes
@@ -668,6 +713,6 @@ class City {
   }
 }
 
-root.Sim = { City, N, NN, STRUCTS, PRICE, HEAT_REACH, LOAN, RANKS, HOLDS, HAB, COM, IND, PLAIN, LAKE, CRAG, at, inside, SIDES, pick, mix, EDGE, FUN_FROM, TICKET, DESIGNS, TICKS_PER_MONTH };
+root.Sim = { City, N, NN, STRUCTS, WORLDS, PRICE, HEAT_REACH, LOAN, RANKS, HOLDS, HAB, COM, IND, PLAIN, LAKE, CRAG, at, inside, SIDES, pick, mix, EDGE, FUN_FROM, TICKET, DESIGNS, TICKS_PER_MONTH };
 if (typeof module !== 'undefined') module.exports = root.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,12 +1,14 @@
-:root{color-scheme:dark;--deep:#2c1522;--panel:#3d2030;--lift:#573145;--line:#7a4a5c;--ink:#fff0d8;--soft:#e3bf9f;--haze:#e79a4b;--go:#7df0e0;--bad:#ff8a78}
+:root{color-scheme:dark;--deep:#2c1522;--panel:#3d2030;--lift:#573145;--hover:#6c3e55;--line:#7a4a5c;--ink:#fff0d8;--soft:#e3bf9f;--haze:#e79a4b;--go:#7df0e0;--bad:#ff8a78}
 *{box-sizing:border-box;min-width:0}
+:root[data-world=moon]{--deep:#1b1c24;--panel:#2a2c37;--lift:#40434f;--hover:#555967;--line:#636775;--ink:#f3f3f5;--soft:#bcc0cc;--haze:#ffd166}
+:root[data-world=europa]{--deep:#0f2438;--panel:#17334d;--lift:#264d6e;--hover:#336389;--line:#4a7596;--ink:#eef8ff;--soft:#a9cbe2;--haze:#8fd8f5}
 [hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:var(--deep);color:var(--ink);font:500 16px/1.4 "Saira Semi Condensed","Arial Narrow",system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow:hidden}
 h1,h2,p,dl,dd{margin:0}
 button,select,input{font:inherit;color:inherit}
 button{background:var(--lift);border:0;border-radius:4px;min-height:44px;padding:6px 14px;cursor:pointer}
-button:hover{background:#6c3e55}
+button:hover{background:var(--hover)}
 button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:3px solid var(--go);outline-offset:-3px}
 .on,.on:hover{background:var(--haze);color:var(--deep)}
@@ -27,7 +29,7 @@ main{display:grid;grid-template-columns:auto minmax(0,1fr) 248px;position:relati
 #tools canvas{width:58px;height:36px;flex:none}
 #tools small{font-size:13px;color:var(--soft)}
 #tools .on small{color:inherit}
-#stage{position:relative;overflow:hidden;background:#b8642f}
+#stage{position:relative;overflow:hidden;background:var(--deep)}
 #map{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair;outline-offset:-3px}
 #map.hand{cursor:grab}#map.drag{cursor:grabbing}
 #tip{position:absolute;pointer-events:none;background:var(--deep);padding:4px 10px;border-radius:4px;font-size:15px;white-space:nowrap;z-index:2}
@@ -79,6 +81,7 @@ input[type=range]{accent-color:var(--haze);width:100%;height:32px;margin:0}
 .ports{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
 .ports button{display:flex;flex-direction:column;align-items:stretch;text-align:left;padding:0 0 12px;line-height:1.35;font-size:15px;overflow:hidden}
 .ports canvas{width:100%;background:linear-gradient(#b8642f,#f0bd78);margin-bottom:8px}
+:root[data-world=moon] .ports canvas{background:linear-gradient(#17181f,#8e8d90)}:root[data-world=europa] .ports canvas{background:linear-gradient(#0c1a2c,#bdd1df)}
 .ports b{font-size:19px;font-weight:700}
 .ports span,.ports b{padding:0 12px}
 .ports .cost{color:var(--go);font-weight:600}
@@ -121,5 +124,7 @@ ul{margin:4px 0;padding-left:18px}
  .picks{grid-template-columns:repeat(2,minmax(0,1fr))}
  .ports button{display:grid;grid-template-columns:92px minmax(0,1fr);padding:0;column-gap:4px}
  .ports canvas{grid-row:1/4;height:100%;object-fit:contain;margin:0}
+ .worlds canvas{object-fit:cover}
+ .worlds span{padding-bottom:8px}
  .ports b{padding-top:8px}.ports .cost{padding-bottom:8px}
 }

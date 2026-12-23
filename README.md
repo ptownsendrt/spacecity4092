@@ -6,6 +6,7 @@ Open `index.html` in a browser. There is no build step and nothing to install.
 - `js/art.js`: the drawing kit, the ground and the sky.
 - `js/buildings.js`: every building, spaceport, road, ship and rock, painted by code, by day and by night.
 - `js/places.js`: parks and entertainment.
+- `js/worlds.js`: how the Moon and Europa look, and the two plants that only stand there. What differs in the rules is `WORLDS` in `js/sim.js`.
 - `js/families.js`: more building families, one kind of architecture each, at every size.
 - `js/ships.js`: the fleet of 20 ships.
 - `js/view.js`: the angled map, weather, light, shadows, ships, map layers and minimap.
@@ -14,6 +15,9 @@ Open `index.html` in a browser. There is no build step and nothing to install.
 
 The city saves itself as it is played: in the browser, and for signed-in players on the server too (`js/cloud.js`). Save
 points are separate copies. `Cloud.brief()` is the autosave note in the bottom right corner.
+
+A new game starts by choosing Titan, the Moon or Europa. Titan has wind turbines and the methane plant; the Moon and Europa have
+solar farms and the fission plant. A Titan save carries no world (version 2, as before); the others are version 3 with `world`.
 
 ## Working on it and going live
 

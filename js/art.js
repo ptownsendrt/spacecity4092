@@ -332,12 +332,18 @@ for (const name of ['mast', 'dish', 'gear', 'bed', 'tree', 'disc', 'lamp', 'pers
 }
 for (const name of ['greenhouse', 'dome']) { const draw = Pen.prototype[name]; Pen.prototype[name] = function (...a) { const was = this.inside, soft = this.soft; this.inside = 1; try { return draw.apply(this, a); } finally { this.inside = was; this.soft = soft; } }; }
 
+/* smooth random bumps, from 0 to 1 */
+function noiser(r) {
+  const G = 64;
+  const tab = new Float32Array(G * G).map(() => r()), sm = new Float32Array(257).map((_, i) => { const t = i / 256; return t * t * (3 - 2 * t); });
+  return (x, y) => { const i = Math.floor(x), j = Math.floor(y), a = sm[(x - i) * 256 | 0], b = sm[(y - j) * 256 | 0], i0 = i & 63, i1 = (i + 1) & 63, j0 = (j & 63) * G, j1 = ((j + 1) & 63) * G, p = tab[j0 + i0], q = tab[j1 + i0], s = p + (tab[j0 + i1] - p) * a, t = q + (tab[j1 + i1] - q) * a; return s + (t - s) * b; };
+}
+
 /* ---- the ground as one square picture, tilted into place by the map view ---- */
 function ground(city) {
   const N = Sim.N, K = Math.min(innerWidth, innerHeight) < 600 ? 17 : 26, W = N * K, c = document.createElement('canvas'); c.width = c.height = W;
-  const g = c.getContext('2d'), im = g.createImageData(W, W), d = im.data, r = rng(city.seed + 5), G = 64;
-  const tab = new Float32Array(G * G).map(() => r()), sm = new Float32Array(257).map((_, i) => { const t = i / 256; return t * t * (3 - 2 * t); });
-  const noise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), a = sm[(x - i) * 256 | 0], b = sm[(y - j) * 256 | 0], i0 = i & 63, i1 = (i + 1) & 63, j0 = (j & 63) * G, j1 = ((j + 1) & 63) * G, p = tab[j0 + i0], q = tab[j1 + i0], s = p + (tab[j0 + i1] - p) * a, t = q + (tab[j1 + i1] - q) * a; return s + (t - s) * b; };
+  const g = c.getContext('2d'), im = g.createImageData(W, W), d = im.data, r = rng(city.seed + 5);
+  const noise = noiser(r);
   const L = (x, y) => city.terr[Math.min(N - 1, Math.max(0, y)) * N + Math.min(N - 1, Math.max(0, x))] === 1 ? 1 : 0;
   // relief first: dunes, craters and fractures, then light it from the left
   const wet = new Float32Array(W * W), ht = new Float32Array(W * W), low = new Float32Array(W * W), craters = [];
@@ -395,5 +401,5 @@ function sky(w, h) {
   return c;
 }
 
-window.Art = { ready, get spent() { return spent; }, set spent(v) { spent = v; sharpening = v; }, get held() { return held; }, S, HW, HH, R, Q, Pen, sprite, tone, ink, rng, hash, ground, sky };
+window.Art = { ready, get spent() { return spent; }, set spent(v) { spent = v; sharpening = v; }, get held() { return held; }, S, HW, HH, R, Q, Pen, sprite, tone, ink, rng, hash, noise: noiser, ground, sky };
 })();
