@@ -104,11 +104,5 @@ add(3, BIG, 'mtron', (p, h, L) => { // the great red base: crossed modules, neon
   lot(p, 2); const z = 8; legs(p, [[.2, .7], [.2, 1.3], [1.8, .7], [1.8, 1.3], [.7, .2], [.7, 1.8], [1.3, 1.8]], z + 1); modules(p, 'v', .06, .8, 1, .22, z, 14, 3, '#e0242b', BLACK); modules(p, 'u', .06, 1.94, 1, .23, z, 14, 7, '#e0242b', BLACK); const t = L > 1 ? h * .74 : h * .56; p.box(.76, .76, 1.24, 1.24, z + 12, t * .6, '#e0242b', { bands: [t * .4], ribs: 4, lip: 0, roof: 0 }); p.box(.8, .8, 1.2, 1.2, t * .6, t, BLACK, { bands: [t * .7, t * .85], ribs: 4, win: 1, gap: 8, lip: 0, roof: 0 }); canopy(p, .32, 1, .2, z + 15.5, 8); canopy(p, 1.68, 1, .2, z + 15.5, 8); modules(p, 'v', 1.24, 1.94, 1, .22, z, 14, 3, '#e0242b', BLACK); canopy(p, 1, 1.6, .2, z + 15.5, 8);
   p.prism(1, 1, .82, t, t + 5, 8, .39, BLACK, { bands: [t + 4] }); for (let i = 0; i < 8; i++) { const a = i * S4 + .78; p.lamp(1 + Math.cos(a) * .74, 1 + Math.sin(a) * .74, t + 6, '#cdf53a', 1.5); } p.prism(1, 1, .5, t + 5, t + 14, 8, .39, '#e0242b', { win: 1, gap: 8, sill: 1.4 }); canopy(p, 1, 1, .4, t + 14, 15); if (L > 1) { p.truss(.5, .5, t + 5, h + 24, 4, BLACK); p.lamp(.5, .5, h + 25, '#cdf53a', 2); p.box(1.36, .74, 1.6, .84, t + 5, t + 9, '#e0242b', { lip: 0 }); } p.mast(1, 1, t + 29, t + 44, '#cdf53a'); }, [0, 86, 124]);
 
-/* Paint everything ahead of time while the page is idle, so a growing city never stutters. */
-const todo = []; for (let l = 1; l < 6; l++) for (let k = 0; k < 20; k++) for (let z = 1; z < 4; z++) if (k < Art.variants(z, l)) todo.push([z, l, k]);
-const idle = window.requestIdleCallback || (f => setTimeout(() => f({ timeRemaining: () => 6 }), 60));
-let night = false; const work = [...todo], step = d => { let n = 0; while (work.length && n++ < 3 && (n === 1 || d.timeRemaining() > 8)) { const s = Art.building(...work.shift()); if (night) s.night; } if (!work.length && !night) { night = true; work.push(...todo); } if (work.length) idle(step); };
-Art.warm = () => { kit.tech.forEach((set, i) => set.forEach((_, k) => { const t = [3, i + 1, k, false, true]; todo.push(t); work.push(t); })); idle(step); };
-Art.count = todo.length;
 Object.assign(kit, { canopy, neon });
 })();

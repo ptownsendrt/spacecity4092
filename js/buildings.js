@@ -1,4 +1,4 @@
-/* Spacecity 4092: every building, spaceport, road and ship, painted with the kit in art.js.
+/* Spacecity 4092: every building, spaceport, road and ship, painted with the kit in engine/draw.js.
    Coordinates are in tiles across the footprint, heights in pixels. Paint back to front. */
 (function () {
 'use strict';
@@ -178,12 +178,12 @@ const structs = {
 
 Object.assign(Art, {
   ZONE, PADS,
-  building(z, lvl, pick, soon, hi) { const set = hi ? tech[lvl - 1] : lvl < 4 ? small[z][lvl - 1] : large[z][lvl - 4], k = pick % set.length, key = `b${hi ? 't' : z}${lvl}-${k}`; if (soon && Art.spent > 22 && !Art.ready(key)) return null; return sprite(key, lvl < 4 ? 1 : 2, HEAD, set[k], false, set[k].livery ? Art.LIVERY[set[k].livery] : Art.livery(z, lvl, k), !hi); },
   /* where smoke leaves the big industrial buildings: level, then variant */
   SMOKE: { 4: { 0: [.34, .28, 78], 3: [.6, .6, 62], 4: [.3, .24, 60], 10: [1, 1, 46], 11: [1.72, .5, 60] }, 5: { 0: [.36, .24, 104], 1: [.36, .26, 112], 3: [1.72, .5, 70], 4: [.3, .24, 84], 10: [.42, .42, 80], 11: [1.72, .5, 84] } },
-  variants(z, lvl) { return (lvl < 4 ? small[z][lvl - 1] : large[z][lvl - 4]).length; },
-  kit: { small, large, tech, structs, lot, pad, door, tower, HWIN, WARM, CWIN, COOL, IWIN, C: { LIT, GLASS, ICE, BONE, SLATE, BLUE, DEEP, SKYB, OCHRE, RUST, CORAL, PLATE, DUSK, TEAL, COPPER, STEEL } },
-  struct(type, look) { const id = look && structs[type + look] ? type + look : type, [h, f] = structs[id]; return sprite('s' + id, Sim.STRUCTS[type].size, h, f, false, Art.LIVERY[{ frontier: 'orange', cargo: 'tank', passenger: 'azure', turbine: 'red', solar: 'azure', fission: 'slab', methane: 'works', heat: 'orange', orbital: 'azure', fusion: 'teal', security: 'azure', rescue: 'red', terraces: 'cliff', cliffhotel: 'cliff', pods: 'cliff', summit: 'cliff', gateway: 'cliff', spire: 'cliff' }[type] || 'ice'], type === 'security' || type === 'rescue'); },
+  kit: { HEAD, small, large, tech, structs, lot, pad, door, tower, HWIN, WARM, CWIN, COOL, IWIN, C: { LIT, GLASS, ICE, BONE, SLATE, BLUE, DEEP, SKYB, OCHRE, RUST, CORAL, PLATE, DUSK, TEAL, COPPER, STEEL } },
+  /* the colour scheme of each building that is placed by hand */
+  coat: type => Art.LIVERY[{ frontier: 'orange', cargo: 'tank', passenger: 'azure', turbine: 'red', solar: 'azure', fission: 'slab', methane: 'works', heat: 'orange', orbital: 'azure', fusion: 'teal', security: 'azure', rescue: 'red', terraces: 'cliff', cliffhotel: 'cliff', pods: 'cliff', summit: 'cliff', gateway: 'cliff', spire: 'cliff' }[type] || 'ice'],
+  planted: type => type === 'security' || type === 'rescue',      // which of those may carry a rooftop greenhouse
   zone(z) { return sprite('z' + z, 1, 6, p => { p.flat(.04, .04, .96, .96, ZONE[z] + '55', 0, ZONE[z], 1.2); for (const [u, v] of [[.08, .08], [.92, .08], [.08, .92], [.92, .92]]) { p.line([p.at(u, v), p.at(u, v, 4)], '#fff0d6', .8); p.lamp(u, v, 4, ZONE[z], .8); } }); },
   wire(mask, over) {       // over: carried across a monorail tube, 2 for a double-decker
     if (over > 1) return this.wireOver(mask);

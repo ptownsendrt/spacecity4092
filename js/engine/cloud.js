@@ -1,7 +1,7 @@
-/* Spacecity 4092: accounts and online saves. When the game is opened without its own server, all of this stays off and
+/* Accounts and online saves, for the city engine. When the game is opened without its own server, all of this stays off and
    the city is kept in the browser alone. The browser always holds the latest copy too, so a lost connection loses nothing. */
 {
-const GUEST = 'spacecity4092.city', MINE = 'spacecity4092.mine', SIGNED = 'spacecity4092.signed', GAP = 45e3;
+const { id: GAME } = Sim.GAME, GUEST = GAME + '.city', MINE = GAME + '.mine', SIGNED = GAME + '.signed', GAP = 45e3;
 const box = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } } };
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), num = n => Math.round(n).toLocaleString('en-US');
 const NOTES = { failed: 'Google sign-in did not work. Please try again.', cancelled: 'Sign-in was cancelled.', unverified: 'Google has not confirmed that email address yet.', full: 'New accounts are closed for now.' };
@@ -18,7 +18,7 @@ const clock = t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', mi
 const mark = s => [s.tick, s.rng, s.funds].join();      // enough to recognise one of our own saves
 
 const Cloud = window.Cloud = {
-  on: !!document.querySelector('meta[name="spacecity-server"]'), me: null, cities: [], limits: {},
+  on: !!document.querySelector('meta[name="city-server"]'), me: null, cities: [], limits: {},
   cur: null,      // the city being played: { id, rev, save, dirty, sent }. id is null until the server has it
   local: null,    // when this browser last took a copy, or false when it refused
   attach(u) { ui = u; },

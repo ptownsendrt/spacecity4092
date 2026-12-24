@@ -221,5 +221,5 @@ for (const [type, [n, h, k]] of Object.entries(DOMED)) {
   }];
 }
 const tall = { garden: 22, playground: 22, fountain: 26, pond: 32, sculpture: 36, courts: 30, grand: 46, lakepark: 42,  arcade: 40, gym: 30, club: 32, concert: 50, festival: 60, cinema: 50, artmuseum: 40, fossils: 40, spacemuseum: 40, football: 34, soccer: 32, baseball: 30, basketball: 40, zoo: 14, botanic: 40, minigolf: 14, kickball: 12 };
-Object.assign(kit.structs, places); Object.assign(Art, { TALL: tall });
+Object.assign(kit.structs, places); Object.assign(Art.TALL, tall);
 })();
