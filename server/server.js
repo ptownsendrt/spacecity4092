@@ -1,9 +1,9 @@
-/* Spacecity 4092 server: hands out the game, signs people in, and keeps their cities.
+/* The server of the city engine: hands out the game, signs people in, and keeps their cities. Which game it is comes from js/rules.js.
    Listens on this machine only. The web server in front of it provides https. */
 'use strict';
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib');
 const { createHash, timingSafeEqual } = require('node:crypto');
-const { Store, LIMITS, LINK_MINUTES, SESSION_DAYS, token } = require('./store.js');
+const { Store, LIMITS, LINK_MINUTES, SESSION_DAYS, token } = require('./store.js'), { GAME } = require('../js/rules.js');
 
 const MAX_BODY = 1e6, MAX_CITY = 1.5e6;
 
@@ -14,11 +14,11 @@ function settings(env = process.env) {
     if (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname)) throw new Error(name + ' must start with https://');
     return u;
   };
-  const base = address('BASE_URL', env.BASE_URL || 'http://localhost:4092'), others = (env.OTHER_URLS || '').split(/[\s,]+/).filter(Boolean).map(x => address('OTHER_URLS', x));
+  const base = address('BASE_URL', env.BASE_URL || 'http://localhost:' + GAME.port), others = (env.OTHER_URLS || '').split(/[\s,]+/).filter(Boolean).map(x => address('OTHER_URLS', x));
   if (others.some(u => u.protocol !== base.protocol)) throw new Error('OTHER_URLS must start the same way as BASE_URL');
   return {
-    origin: base.origin, others: others.map(u => u.origin), secure: base.protocol === 'https:', host: env.HOST || '127.0.0.1', port: +(env.PORT || 4092),
-    db: env.DB_PATH || path.join(__dirname, 'spacecity.db'), web: env.WEB_ROOT || path.join(__dirname, '..'), maxUsers: +(env.MAX_USERS || 500), mailsPerDay: +(env.MAILS_PER_DAY || 200),
+    origin: base.origin, others: others.map(u => u.origin), secure: base.protocol === 'https:', host: env.HOST || '127.0.0.1', port: +(env.PORT || GAME.port),
+    db: env.DB_PATH || path.join(__dirname, GAME.short + '.db'), web: env.WEB_ROOT || path.join(__dirname, '..'), maxUsers: +(env.MAX_USERS || 500), mailsPerDay: +(env.MAILS_PER_DAY || 200),
     google: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? { id: env.GOOGLE_CLIENT_ID, secret: env.GOOGLE_CLIENT_SECRET, auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token' } : null,
     smtp: env.SMTP_URL && env.MAIL_FROM ? { url: env.SMTP_URL, from: env.MAIL_FROM, key: env.DKIM_KEY_FILE ? fs.readFileSync(env.DKIM_KEY_FILE, 'utf8') : null } : null,
   };
@@ -30,10 +30,10 @@ const version = (() => { try { return fs.readFileSync(path.join(__dirname, '..',
 /* ---- the game's own files, read once at start ---- */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 function gameFiles(root) {
-  const out = new Map(), names = ['index.html', 'style.css', ...fs.readdirSync(path.join(root, 'js')).filter(f => f.endsWith('.js')).map(f => 'js/' + f)];
+  const out = new Map(), names = ['index.html', 'style.css', ...['js', 'js/engine'].flatMap(d => fs.readdirSync(path.join(root, d)).filter(f => f.endsWith('.js')).map(f => d + '/' + f))];
   for (const f of names) {
     let b = fs.readFileSync(path.join(root, f));
-    if (f === 'index.html') b = Buffer.from(b.toString().replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="spacecity-server" content="1">'));      // tells the game that accounts exist here
+    if (f === 'index.html') b = Buffer.from(b.toString().replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="city-server" content="1">'));      // tells the game that accounts exist here
     out.set('/' + f, { type: TYPES[path.extname(f)], plain: b, gz: zlib.gzipSync(b, { level: 9 }), tag: `"${createHash('sha256').update(b).digest('hex').slice(0, 20)}"` });
   }
   out.set('/', out.get('/index.html')); return out;
@@ -99,7 +99,7 @@ function create(cfg, deps = {}) {
       if (!save || !Array.isArray(save.structs) || save.structs.length > 4096 || save.history?.length > 600 || save.log?.length > 40 || typeof save.name !== 'string') throw 0;
       if (![save.funds, save.tick, save.rng, save.seed].every(Number.isFinite)) throw 0;
       const c = Sim.City.load(save), text = JSON.stringify(save); if (text.length > MAX_CITY || !c.hasPort() || !Number.isFinite(c.pop)) throw 0;
-      return [{ name: tidy(save.name, 24) || 'New Meridian', date: c.date(), pop: Math.round(c.pop) }, zlib.gzipSync(text)];
+      return [{ name: tidy(save.name, 24) || GAME.city, date: c.date(), pop: Math.round(c.pop) }, zlib.gzipSync(text)];
     } catch { throw new Refuse(422, 'That city could not be read, so it was not saved.'); }
   }
   const tidy = (s, n) => typeof s === 'string' ? s.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, n) : '';
@@ -140,7 +140,7 @@ function create(cfg, deps = {}) {
     if (!limits.mailIp.ok(visitor(req)) || !limits.mailTo.ok(email) || !limits.mailDay.ok('all')) throw many();
     // the token sits after a #, so it never reaches any server log
     const link = `${site(req)}/#link=${store.makeLink(email)}`;
-    try { await mailer.sendMail({ from: cfg.smtp.from, to: { address: email, name: '' }, subject: 'Your Spacecity 4092 sign-in link', text: `Open this link to sign in to Spacecity 4092:\n\n${link}\n\nIt works once, within ${LINK_MINUTES} minutes. If you did not ask for it, you can ignore this email.\n` }); }
+    try { await mailer.sendMail({ from: cfg.smtp.from, to: { address: email, name: '' }, subject: `Your ${GAME.name} sign-in link`, text: `Open this link to sign in to ${GAME.name}:\n\n${link}\n\nIt works once, within ${LINK_MINUTES} minutes. If you did not ask for it, you can ignore this email.\n` }); }
     catch (e) { warn('Mail failed:', e.message); throw new Refuse(502, 'The email could not be sent. Try again later.'); }
     return { sent: true };
   }
@@ -233,7 +233,7 @@ function create(cfg, deps = {}) {
 if (require.main === module) {
   process.umask(0o077);
   const cfg = settings(), app = create(cfg);
-  app.server.listen(cfg.port, cfg.host, () => console.log(`Spacecity 4092 on ${cfg.host}:${cfg.port} for ${[cfg.origin, ...cfg.others].join(' and ')}. Google sign-in ${cfg.google ? 'on' : 'off'}, email sign-in ${cfg.smtp ? 'on' : 'off'}.`));
+  app.server.listen(cfg.port, cfg.host, () => console.log(`${GAME.name} on ${cfg.host}:${cfg.port} for ${[cfg.origin, ...cfg.others].join(' and ')}. Google sign-in ${cfg.google ? 'on' : 'off'}, email sign-in ${cfg.smtp ? 'on' : 'off'}.`));
   app.server.on('error', e => { console.error(e.message); process.exit(1); });
   for (const s of ['SIGTERM', 'SIGINT']) process.once(s, () => app.stop().then(() => process.exit(0)));
 }

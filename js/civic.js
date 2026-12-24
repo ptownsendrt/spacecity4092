@@ -79,7 +79,7 @@ const places = {
     p.turn(2, 1.62, [[1, .4], [27, .4]], '#8fd8ea', { ...WARD, pw: 5, fill: .8, wide: .88, bands: [14, 27] }); p.flat(1.5, 1.98, 2.5, 2.26, GREEN, 11, WHITE, .8); for (const u of [1.54, 2.46]) p.line([p.at(u, 2.24, 1), p.at(u, 2.24, 11)], WHITE, 1.1);
     garden(p, 1.98, 2.98, .56, 34); p.box(.3, 3.14, 1.16, 3.7, 1, 15, MINT, { ...WARD, gap: 7, roof: 2 }); pad(p, 3.24, 3.2, .46); ambulance(p, 1.4, 3.66); ambulance(p, 1.8, 3.66); ambulance(p, 2.2, 3.66); folk(p, 1.4, 3.84, 3.6, 3.92, 12); folk(p, 2.6, 2.8, 2.76, 3.8, 9); }],
 };
-/* the other designs of each size: the name of the building, then 1 or 2, in the order of looks in sim.js */
+/* the other designs of each size: the name of the building, then 1 or 2, in the order of looks in rules.js */
 Object.assign(places, {
   /* classrooms in a ring around a playground under glass */
   school1: [66, p => { lot(p, 2, '#c9b48e'); const ring = { win: '#2f7fae', glow: '#ffe2a0' }; p.disc(1, .96, .86, '#e9ebee', 1.2); p.torus(1, .96, .72, 9, 15, YELLOW, 'back', ring); p.torus(1, .96, .68, 21, 9, RED, 'back', ring); garden(p, 1, .96, .5, 31); for (const [u, v, c] of [[.86, .9, RED], [1.02, 1.1, YELLOW], [1.16, .94, SKY]]) p.ball(u, v, .05, 6, c);

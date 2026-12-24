@@ -25,8 +25,8 @@ async function setup(t, over = {}) {
 
 test('hands out the game and nothing else', async t => {
   const { client } = await setup(t), c = client(), page = await c.go('GET', '/');
-  assert.match(page.text, /spacecity-server/); assert.match(page.h.get('content-security-policy'), /script-src 'self'/);
-  assert.equal((await c.go('GET', '/js/sim.js')).status, 200);
+  assert.match(page.text, /city-server/); assert.match(page.h.get('content-security-policy'), /script-src 'self'/);
+  for (const p of ['/js/sim.js', '/js/engine/sim.js', ...page.text.match(/js\/[\w/-]+\.js/g).map(f => '/' + f)]) assert.equal((await c.go('GET', p)).status, 200, p);
   for (const p of ['/server/server.js', '/js/../server/store.js', '/js/%2e%2e/server/a.db', '/test/bot.js', '/.env', '/api/none']) assert.notEqual((await c.go('GET', p)).status, 200, p);
   assert.equal((await c.go('GET', '/style.css', null, { 'if-none-match': (await c.go('GET', '/style.css')).h.get('etag') })).status, 304);
   assert.equal((await c.go('GET', '/healthz')).o.ok, true);
