@@ -26,10 +26,13 @@ async function setup(t, over = {}) {
 test('hands out the game and nothing else', async t => {
   const { client } = await setup(t), c = client(), page = await c.go('GET', '/');
   assert.match(page.text, /city-server/); assert.match(page.h.get('content-security-policy'), /script-src 'self'/);
-  for (const p of ['/js/sim.js', '/js/engine/sim.js', ...page.text.match(/js\/[\w/-]+\.js/g).map(f => '/' + f)]) assert.equal((await c.go('GET', p)).status, 200, p);
+  for (const p of ['/js/sim.js', '/js/engine/sim.js', ...page.text.match(/js\/[\w/-]+\.js\b/g).map(f => '/' + f)]) assert.equal((await c.go('GET', p)).status, 200, p);
   for (const p of ['/server/server.js', '/js/../server/store.js', '/js/%2e%2e/server/a.db', '/test/bot.js', '/.env', '/api/none']) assert.notEqual((await c.go('GET', p)).status, 200, p);
   assert.equal((await c.go('GET', '/style.css', null, { 'if-none-match': (await c.go('GET', '/style.css')).h.get('etag') })).status, 304);
   assert.equal((await c.go('GET', '/healthz')).o.ok, true);
+  // what a phone needs to put it on the home screen
+  assert.match(page.h.get('content-security-policy'), /manifest-src 'self'/); const m = await c.go('GET', '/' + page.text.match(/rel="manifest" href="([^"]+)"/)[1]); assert.match(m.h.get('content-type'), /^application\/manifest\+json/); assert.equal(m.o.display, 'standalone');
+  for (const p of [...m.o.icons.map(i => '/js/app/' + i.src), '/' + page.text.match(/rel="apple-touch-icon" href="([^"]+)"/)[1]]) { const r = await c.go('GET', p); assert.equal(r.status, 200, p); assert.equal(r.h.get('content-type'), 'image/png'); }
 });
 test('email links: work once, only after a press, and expire', async t => {
   const { client, mails, app } = await setup(t), c = client();
@@ -42,6 +45,19 @@ test('email links: work once, only after a press, and expire', async t => {
   await c.go('POST', '/api/link', { email: 'ann@b.test' }); app.store.db.exec('UPDATE links SET expires = 1'); assert.equal((await c.go('POST', '/api/link/use', { token: mails[1].text.match(/link=(\S+)/)[1], go: true })).status, 410);
   const raw = JSON.stringify(app.store.db.prepare('SELECT * FROM sessions').all()); assert.ok(!raw.includes(c.jar['__Host-city']), 'session token stored in the clear');
   await c.go('POST', '/api/sign-out', {}); assert.equal((await c.go('GET', '/api/me')).o.me, null);
+});
+test('email codes: only where they were asked for, few tries, and one use with the link', async t => {
+  const { client, mails, app } = await setup(t), a = client(), b = client('10.0.0.2'), ask = async (c, email = 'ann@b.test') => { assert.equal((await c.go('POST', '/api/link', { email })).status, 200); const m = mails.at(-1), code = m.text.match(/code is (\d{6})\n/)[1]; assert.ok(m.subject.startsWith(code)); return { code, token: m.text.match(/#link=(\S+)/)[1] }; };
+  const wrong = code => code === '111111' ? '222222' : '111111', use = (c, code) => c.go('POST', '/api/code', { code });
+  let { code, token } = await ask(a); assert.equal((await use(b, code)).status, 410);      // another browser cannot use it
+  assert.equal((await use(a, wrong(code))).status, 422); assert.ok(!JSON.stringify(app.store.db.prepare('SELECT * FROM codes').all()).includes(code));
+  assert.equal((await use(a, code.slice(0, 3) + ' ' + code.slice(3))).status, 200); assert.equal((await a.go('GET', '/api/me')).o.me.email, 'ann@b.test');
+  assert.equal((await use(a, code)).status, 410); assert.equal((await b.go('POST', '/api/link/use', { token, go: true })).status, 410);
+  ({ code, token } = await ask(b)); for (let k = 0; k < 4; k++) assert.equal((await use(b, wrong(code))).status, 422); assert.equal((await use(b, wrong(code))).o.gone, true); assert.equal((await use(b, code)).status, 410); assert.equal((await b.go('GET', '/api/me')).o.me, null);
+  const c = client('10.0.0.3'); ({ code, token } = await ask(c)); assert.equal((await b.go('POST', '/api/link/use', { token, go: true })).status, 200); assert.equal((await use(c, code)).status, 410);
+  ({ code } = await ask(c)); app.store.db.exec('UPDATE links SET expires = 1'); assert.equal((await use(c, code)).status, 410); app.store.tidy(); assert.equal(app.store.db.prepare('SELECT count(*) n FROM codes').get().n, 0);
+  const d = client('10.0.0.4'); let last; for (let k = 0; k < 4; k++) { ({ code } = await ask(d, 'dan@b.test')); for (let i = 0; i < 5; i++) last = await use(d, wrong(code)); } assert.equal(last.status, 410);
+  const e = client('10.0.0.5'); app.store.db.exec('DELETE FROM links'); assert.equal((await use(e, '123456')).status, 410);
 });
 test('Google: checks every part, and joins the same email to one account', async t => {
   const { client, google } = await setup(t), exp = Date.now() / 1000 + 600;

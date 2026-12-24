@@ -27,10 +27,17 @@ Spacecity:
 - `js/mountains.js`: the rock of each world, and the buildings that stand on the slopes.
 - `js/rail.js`: the monorail and its trains. `js/ships.js`: the fleet of 20 ships.
 - `js/effects.js`: what moves on the map, and the weather.
-- `test/`: `node --test test/sim.test.js test/engine.test.js` runs the rules tests; `node test/bot.js` prints 20-year balance runs.
+- `test/`: `node --test test/sim.test.js test/engine.test.js` runs the rules tests; `node test/bot.js` prints 20-year balance runs. `node test/online.js` and
+  `node test/phone.js` play in a real browser, with accounts and as an app on a phone (Playwright).
 
 The city saves itself as it is played: in the browser, and for signed-in players on the server too (`js/engine/cloud.js`). Save
 points are separate copies. `Cloud.brief()` is the autosave note in the bottom right corner.
+
+On a phone the game can be put on the home screen as an app. `js/app/` holds its `manifest.json` and icons, which `tools/icon.js` paints from the
+game's own buildings; they are under `js/` because the server's updater only copies that folder. The server adds the links to them to the page.
+There is no offline copy (service worker) on purpose, so every start loads the newest version. An app sleeps instead of closing, so `Cloud.wake()`
+looks for a newer version and a newer copy of the city after a minute or more away. On iPhone the app shares no sign-in with Safari, so the sign-in
+email also has a six-digit code (`codes` in `server/store.js`) that works only in the browser or app that asked for it.
 
 A new game starts by choosing Titan, the Moon or Europa. Titan has wind turbines and the methane plant; the Moon and Europa have
 solar farms and the fission plant.
@@ -42,7 +49,7 @@ high-tech. A city without schools or hospitals plays exactly as it did before th
 Each size of school and hospital comes in three designs, named in `looks` in `js/rules.js` and painted in `js/civic.js`. They cost
 and do the same. A building keeps its design as `look`, 0 to 2; a building with no `look` has the first one.
 
-A click or right click on a building opens its card (`look()` in `js/engine/ui.js`), with its picture, numbers and the distances from
+A click, a right click, or a finger held still on a building opens its card (`look()` in `js/engine/ui.js`), with its picture, numbers and the distances from
 `City.nearest()`. The button on it locks the building at its size (`City.toggleLock()`). Nothing on the map shows a lock. `lock` in the save holds the largest level each plot may
 reach, 0 or missing for no lock.
 

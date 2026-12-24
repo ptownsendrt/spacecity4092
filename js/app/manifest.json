@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Spacecity 4092",
+  "short_name": "Spacecity",
+  "description": "Build a city on Titan, the Moon or Europa.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#2c1522",
+  "theme_color": "#3d2030",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

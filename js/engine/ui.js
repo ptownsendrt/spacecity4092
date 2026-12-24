@@ -27,7 +27,7 @@ $('tools').innerHTML = TOOLS.map(([id, name, cost]) => `<button id="t-${id}" dat
 TOOLS.forEach(([id]) => icon($('t-' + id).firstChild, id));
 $('tools').onclick = e => { const b = e.target.closest('button'); if (b) MENUS[b.dataset.tool] ? open === b.dataset.tool ? shut() : card(b.dataset.tool) : choose(b.dataset.tool); };
 /* the tools, the tile under their pictures and the colours of the panels follow the world */
-function dress(world) { document.documentElement.dataset.world = world; TOOLS.forEach(([id]) => { if (STRUCTS[id]) $('t-' + id).hidden = !city.has(id); else if (DRAWN.includes(id)) icon($('t-' + id).firstChild, id); }); }
+function dress(world) { const root = document.documentElement; root.dataset.world = world; document.querySelector('meta[name=theme-color]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--panel').trim()); TOOLS.forEach(([id]) => { if (STRUCTS[id]) $('t-' + id).hidden = !city.has(id); else if (DRAWN.includes(id)) icon($('t-' + id).firstChild, id); }); }
 let before = null; const show = l => { $('layer').value = l; $('layer').onchange({ target: $('layer') }); };
 /* in the underground view the clear tool digs up pipes and leaves the city alone */
 const job = () => tool === 'clear' && view.layer === 'heat' ? 'unpipe' : tool;
@@ -45,7 +45,7 @@ let resume = 2;
 function setSpeed(s) { speed = s; if (s) resume = s; [...$('speed').children].forEach((b, i) => { b.classList.toggle('on', i === s); b.setAttribute('aria-pressed', i === s); }); }
 
 /* ---- pointer: one finger or left button uses the tool, two fingers or right button moves the view ---- */
-const map = $('map'), fingers = new Map(); let pan = null, pinch = null;
+const map = $('map'), fingers = new Map(); let pan = null, pinch = null, press;
 const pos = e => { const r = map.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 const spot = (x, y) => { let [a, b] = view.land(x, y); const S = STRUCTS[tool]; if (S) { a -= S.size - 1 >> 1; b -= S.size - 1 >> 1; } return [a, b]; };
 function hover(p, from) {
@@ -56,20 +56,30 @@ function hover(p, from) {
   const t = $('tip'); t.hidden = false; t.textContent = (menuOf(tool) ? STRUCTS[tool].name + ': ' : '') + (G.ok ? `${num(G.cost)} ${W.money}` : menuOf(tool) ? G.why.toLowerCase() : G.why); t.className = G.ok ? '' : 'neg';
   t.style.left = Math.min(view.w - t.offsetWidth - 8, p[0] + 18) + 'px'; t.style.top = Math.max(6, p[1] - 38) + 'px';
 }
+/* Pressing a building and holding still does on a touch screen what the right button does with a mouse: it puts the tool away and opens the
+   building's card. Pipes are left out, since they are laid under buildings. */
+const HOLD = 550, letGo = () => clearTimeout(press);
+function long(p) {
+  if (!started || !city.hasPort() || tool === 'pipe') return; const [x, y] = view.hit(...p); if (!inside(x, y)) return; const i = at(x, y); if (!city.st[i] && !city.lvl[i]) return;
+  held = null; pan = { p, x: view.cam.x, y: view.cam.y, moved: true }; if (tool !== 'look') choose('look'); inspect(p);
+}
 map.onpointerdown = e => {
-  map.focus({ preventScroll: true }); const p = pos(e); fingers.set(e.pointerId, p); try { map.setPointerCapture(e.pointerId); } catch {}
+  letGo();
+  map.focus({ preventScroll: true }); const p = pos(e); p.down = p; fingers.set(e.pointerId, p); try { map.setPointerCapture(e.pointerId); } catch {}
   if (fingers.size === 2) { held = pan = null; view.ghost = null; $('tip').hidden = true; const [a, b] = [...fingers.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; return; }
+  if (e.pointerType === 'touch') press = setTimeout(long, HOLD, p);
   if (e.button || tool === 'look' || !started) { pan = { p, x: view.cam.x, y: view.cam.y, moved: false, right: e.button > 0 }; return; }
   const [x, y] = spot(...p); if (!inside(x, y)) { pan = { p, x: view.cam.x, y: view.cam.y, moved: true }; return; }
   held = [x, y]; hover(p, held);
 };
 map.onpointermove = e => {
-  const p = pos(e); if (fingers.has(e.pointerId)) fingers.set(e.pointerId, p);
+  const p = pos(e), from = fingers.get(e.pointerId); if (from) { if (Math.hypot(p[0] - from.down[0], p[1] - from.down[1]) > 8) letGo(); fingers.set(e.pointerId, Object.assign(p, { down: from.down })); }
   if (pinch && fingers.size === 2) { const [a, b] = [...fingers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; view.zoom(d / (pinch.d || 1), ...m); view.cam.x -= (m[0] - pinch.m[0]) / view.cam.z; view.cam.y -= (m[1] - pinch.m[1]) / view.cam.z; view.clampCam(); pinch = { d, m }; return; }
   if (pan) { const a = p[0] - pan.p[0], b = p[1] - pan.p[1]; if (Math.hypot(a, b) > 5) pan.moved = true; if (pan.moved) { view.cam.x = pan.x - a / view.cam.z; view.cam.y = pan.y - b / view.cam.z; view.clampCam(); map.classList.add('drag'); } return; }
   hover(p, held && DRAGS[tool] ? held : null);
 };
 map.onpointerup = e => {
+  letGo();
   const p = pos(e); fingers.delete(e.pointerId); map.classList.remove('drag');
   if (pinch) { if (!fingers.size) pinch = null; return; }
   if (pan) { const q = pan; pan = null; if (!q.moved) { if (q.right && tool !== 'look') choose('look'); else if (started) inspect(p); } return; }
@@ -79,7 +89,7 @@ map.onpointerup = e => {
   else flash(G.why);
   view.ghost = null; $('tip').hidden = true; if (e.pointerType === 'mouse') hover(p);
 };
-map.onpointercancel = e => { fingers.delete(e.pointerId); held = pan = null; if (!fingers.size) pinch = null; };
+map.onpointercancel = e => { letGo(); fingers.delete(e.pointerId); held = pan = null; if (!fingers.size) pinch = null; };
 map.onpointerleave = () => { if (!held) { view.ghost = null; $('tip').hidden = true; } };
 map.oncontextmenu = e => e.preventDefault();
 map.addEventListener('wheel', e => { e.preventDefault(); view.zoom(Math.exp(-Math.sign(e.deltaY) * Math.min(60, Math.abs(e.deltaY)) * .004), ...pos(e)); }, { passive: false });
@@ -235,8 +245,11 @@ function report() {
 function help() {
   put('help', 'mid', `<h2 id="cardh">How to play</h2>${W.help(city)}
   <h3>Saving</h3><p>Your city saves itself as you play. The bottom right corner shows the last autosave and where it is kept. Press it for more.</p>
-  <h3>Controls</h3><table><tr><td>Move the view<td>Right-drag, arrow keys, or two fingers<tr><td>Zoom<td>Mouse wheel, + and &minus;, or pinch<tr><td>Pause<td>Space<tr><td>See a building's details, or lock it<td>Esc, then click or right-click it</table>`);
+  <h3>Controls</h3><table><tr><td>Move the view<td>Right-drag, arrow keys, or two fingers<tr><td>Zoom<td>Mouse wheel, + and &minus;, or pinch<tr><td>Pause<td>Space<tr><td>See a building's details, or lock it<td>Esc, then click or right-click it. On a touch screen, press and hold it</table>${phone()}`);
 }
+/* how to put the game on a phone, shown only on a touch screen, on the game's own server, until it is there */
+const phone = () => window.Cloud?.on && document.querySelector('link[rel=manifest]') && matchMedia('(pointer:coarse)').matches && !matchMedia('(display-mode:standalone)').matches && !navigator.standalone
+  ? '<h3>Play it as an app</h3><p>On iPhone, open this page in Safari, press Share (it can be behind the ••• button), then Add to Home Screen. On Android, open the browser menu and choose Add to Home screen.</p>' : '';
 function confirmNew() {
   if (window.Cloud?.me) {
     const full = Cloud.cities.filter(c => c.id !== Cloud.cur?.id).length + 1 >= Cloud.limits.cities;
@@ -297,14 +310,24 @@ function play(c) { city = c; view.show(c); dress(c.world); started = true; shut(
 function stored() { if (window.Cloud?.me) try { return Cloud.cur?.save ? City.load(Cloud.cur.save) : null; } catch { return null; } try { const t = localStorage.getItem(KEY); return t ? City.load(JSON.parse(t)) : null; } catch { return null; } }
 function keep() { if (!started || !city.hasPort() || window.Cloud?.closing) return; if (window.Cloud?.cur) Cloud.keep(city.save()); else Cloud.guest(city.save()); saved(); }
 const leave = () => { keep(); window.Cloud?.flush(true); };
-addEventListener('pagehide', leave); document.addEventListener('visibilitychange', () => document.hidden && leave());
+addEventListener('pagehide', leave);
+/* back after a minute or more away. The city waits while Cloud looks for something newer. Cards the player is busy with are left alone. */
+let away = 0, waking = false;
+async function wake() {
+  if (waking || !started || !city.hasPort() || BUSY.includes(open)) return; waking = true;
+  try { const said = await Cloud.wake(); if (said) flash(said, 'good'); } catch {} finally { waking = false; }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) { away = Date.now(); leave(); } else if (away && Date.now() - away > 6e4 && window.Cloud?.on) wake(); });
+/* an iPhone can leave the page pushed up after its keyboard closes */
+addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.matches('input,select')) scrollTo(0, 0); }, 50));
 
 /* ---- clock ---- */
+const BUSY = ['help', 'new', 'start', 'saves', 'clash', 'link', 'moved'];
 let then = 0, due = 0, shipAt = 0, miniAt = 0;
 function frame(t) {
   requestAnimationFrame(frame); const dt = Math.min(200, t - then); if (dt < 15) return; then = t;
   for (const k of keys) { view.cam.x += MOVE[k][0] * dt * .8 / view.cam.z; view.cam.y += MOVE[k][1] * dt * .8 / view.cam.z; } if (keys.size) view.clampCam();
-  const busy = ['help', 'new', 'start', 'saves', 'clash', 'link', 'moved'].includes(open);
+  const busy = waking || BUSY.includes(open);
   if (started && speed && !busy && city.hasPort()) {
     due += dt; const gap = SPEEDS[speed][1];
     if (due >= gap) { due = Math.min(gap, due - gap); city.step(); if (city.tick % 4 === 0) keep(); paint(); }
@@ -313,7 +336,7 @@ function frame(t) {
   view.draw(t); if (t > miniAt && $('panel').offsetParent) { miniAt = t + 200; view.minimap(mini); }
 }
 window.game = { get city() { return city; }, view, play, paint, choose, setSpeed, card };
-const hot = window.claude?.hot, begin = async d => { if (window.Cloud) await Cloud.boot(); if (window.Cloud?.on) { Cloud.ready = true; $('acts').insertAdjacentHTML('afterbegin', `<button data-open="saves" class="full">${Cloud.me ? 'Saves' : 'Sign in to save online'}</button>`); } let c = null; try { if (d?.city) c = City.load(d.city); } catch {} setSpeed(2); choose('look'); if (c) play(c); else start(); if (window.Cloud?.link) { put('link', 'mid', '<h2 id="cardh">Finish signing in</h2><p id="who">Checking your link</p><div class="row"><button class="on" id="yes" disabled>Sign in</button><button id="no">Not now</button></div>', true); Cloud.finish($('card'), () => start()); }
+const hot = window.claude?.hot, begin = async d => { if (window.Cloud) await Cloud.boot(); if (window.Cloud?.on) { Cloud.ready = true; $('acts').insertAdjacentHTML('afterbegin', `<button data-open="saves" class="full">${Cloud.me ? 'Saves' : 'Sign in to save online'}</button>`); } let c = null; try { if (d?.city) c = City.load(d.city); } catch {} setSpeed(2); choose('look'); const again = window.Cloud?.on && Cloud.again() && stored(); if (c || again) play(c || again); else start(); if (window.Cloud?.on && !Cloud.me && !Cloud.link && Cloud.asked()) saves(); if (window.Cloud?.link) { put('link', 'mid', '<h2 id="cardh">Finish signing in</h2><p id="who">Checking your link</p><div class="row"><button class="on" id="yes" disabled>Sign in</button><button id="no">Not now</button></div>', true); Cloud.finish($('card'), () => start()); }
   if (window.Cloud?.lost) flash('Your online cities could not be reached. Reload the page to try again.'); requestAnimationFrame(frame); setTimeout(Art.warm, 1500); };
 hot?.snapshot?.(() => started && city.hasPort() ? { city: city.save() } : {});
 if (hot?.ready) hot.ready(begin); else begin(hot?.data);

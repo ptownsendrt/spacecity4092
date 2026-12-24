@@ -1,10 +1,10 @@
 /* Everything the server remembers, in one SQLite file. Saves are kept gzipped. */
 'use strict';
 const { DatabaseSync } = require('node:sqlite');
-const { randomBytes, createHash } = require('node:crypto');
+const { randomBytes, randomInt, createHash } = require('node:crypto');
 
 const LIMITS = { cities: 5, points: 10 };
-const SESSION_DAYS = 60, LINK_MINUTES = 15;
+const SESSION_DAYS = 60, LINK_MINUTES = 15, TRIES = 5;
 const token = () => randomBytes(32).toString('base64url');
 const hash = t => createHash('sha256').update(String(t)).digest('hex');      // only hashes of tokens are stored
 const now = () => Date.now();
@@ -20,6 +20,9 @@ const TABLES = [`
   CREATE TABLE points (id INTEGER PRIMARY KEY, city INTEGER NOT NULL REFERENCES cities(id) ON DELETE CASCADE,
     label TEXT NOT NULL, date TEXT NOT NULL, pop INTEGER NOT NULL, created INTEGER NOT NULL, data BLOB NOT NULL) STRICT;
   CREATE INDEX points_city ON points(city);
+`, `
+  CREATE TABLE codes (hash TEXT PRIMARY KEY, code TEXT NOT NULL, link TEXT NOT NULL REFERENCES links(hash) ON DELETE CASCADE, tries INTEGER NOT NULL) STRICT;
+  CREATE INDEX codes_link ON codes(link);
 `];      // add later changes as new entries; each runs once
 
 class Store {
@@ -59,7 +62,19 @@ class Store {
   }
   closeSession(t) { this.q('DELETE FROM sessions WHERE hash = ?').run(hash(t)); }
 
-  makeLink(email) { const t = token(); this.q('INSERT INTO links VALUES (?, ?, ?)').run(hash(t), email, now() + LINK_MINUTES * 6e4); return t; }
+  /* One email gives two ways in, and using either ends both: a link, or a short code together with the ticket kept by the browser that asked.
+     The code is stored mixed with the ticket, because six digits alone could be worked back from their hash. */
+  makeLink(email) {
+    const link = token(), ticket = token(), code = String(randomInt(1e6)).padStart(6, '0');
+    this.all(() => { this.q('INSERT INTO links VALUES (?, ?, ?)').run(hash(link), email, now() + LINK_MINUTES * 6e4); this.q('INSERT INTO codes VALUES (?, ?, ?, 0)').run(hash(ticket), hash(ticket + code), hash(link)); });
+    return { link, ticket, code };
+  }
+  /* whose code this ticket is waiting for, or undefined once it is used, too old, or guessed at too often */
+  codeFor(ticket) { return this.q('SELECT l.email FROM codes c JOIN links l ON l.hash = c.link WHERE c.hash = ? AND c.tries < ? AND l.expires > ?').get(hash(ticket), TRIES, now())?.email; }
+  useCode(ticket, code) {
+    if (!this.codeFor(ticket)) return; const c = this.q('UPDATE codes SET tries = tries + 1 WHERE hash = ? RETURNING code, link').get(hash(ticket));
+    return c.code === hash(ticket + code) ? this.q('DELETE FROM links WHERE hash = ? RETURNING email').get(c.link)?.email : undefined;
+  }
   readLink(t) { return this.q('SELECT email FROM links WHERE hash = ? AND expires > ?').get(hash(t), now())?.email; }
   useLink(t) { return this.q('DELETE FROM links WHERE hash = ? AND expires > ? RETURNING email').get(hash(t), now())?.email; }
 
