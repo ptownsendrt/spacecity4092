@@ -122,7 +122,6 @@ class View {
       if (c.wire[i]) { const w = this.mask(c.wire, i, j => c.zone[j] || c.st[j]); this.stamp(Art.wire(w, c.road[i]), x, y); }
       g.globalAlpha = 1; this.out = false;
       const corner = !c.anc[i] && !q || (c.anc[i] && i === c.anc[i] + N) || (q && !c.structs[q - 1].on && i === at(c.structs[q - 1].x + STRUCTS[c.structs[q - 1].type].size - 1, c.structs[q - 1].y + STRUCTS[c.structs[q - 1].type].size - 1));
-      if (c.lock[i] && !L && cam.z > .45 && (!c.anc[i] || i === c.anc[i] + N)) { const a = c.anc[i] ? c.anc[i] - 1 : i, b = c.lvl[i] && Art.building(c.zone[i], c.lvl[i], pick(a), true, c.tech(i)); if (b || !c.lvl[i]) this.padlock(...P(a % N, a / N | 0, b ? b.h - 14 : -HH), k); }
       if (blink && !L && corner && ((c.lvl[i] && !c.powered[i]) || (c.zone[i] && !c.lvl[i] && !c.powered[i] && (x + y) % 2 === 0) || (q && !c.structs[q - 1].on))) this.bolt(...P(x + .5, y + .5, c.lvl[i] ? 24 : 6), k);
     }
     if (!L) for (const e of c.structs) if (e && e.type === 'elevator') this.tether(e, clock, k, P);
@@ -230,11 +229,6 @@ class View {
     for (let i = 0; i < 8; i++) { const s = (t * .03 + i / 8) % 1, up = i % 2, h = (up ? s : 1 - s) * tall * .8, X = x + (up ? 3.2 : -3.2) * k, Y = y - h, a = Math.min(1, s * 14, (1 - s) * 5) * (1 - h / tall * .6); g.globalAlpha = a;
       g.fillStyle = '#2a2d35'; g.beginPath(); g.roundRect(X - 4 * k, Y - 8 * k, 8 * k, 14 * k, 3 * k); g.fill(); g.fillStyle = night ? '#ffe9b4' : up ? '#fb7d16' : '#f4f6f8'; g.beginPath(); g.roundRect(X - 3.2 * k, Y - 7.2 * k, 6.4 * k, 12.4 * k, 2.6 * k); g.fill(); g.fillStyle = night ? '#7df0e0' : '#2f9bd8'; g.fillRect(X - 3.2 * k, Y - 3.4 * k, 6.4 * k, 3 * k); }
     g.globalAlpha = 1;
-  }
-  /* the padlock over a locked building, just above its roof */
-  padlock(x, y, k) {
-    const g = this.g, s = Math.max(.6, Math.min(1.5, k)) * 1.1, shackle = (w, c) => { g.beginPath(); g.moveTo(x - 3.4 * s, y - 6 * s); g.lineTo(x - 3.4 * s, y - 9 * s); g.arc(x, y - 9 * s, 3.4 * s, Math.PI, 0); g.lineTo(x + 3.4 * s, y - 6 * s); g.lineWidth = w * s; g.strokeStyle = c; g.stroke(); };
-    shackle(4.6, '#3a1420'); g.fillStyle = '#3a1420'; g.fillRect(x - 7 * s, y - 8 * s, 14 * s, 11 * s); shackle(2, '#fff0d8'); g.fillStyle = '#ffb45e'; g.fillRect(x - 5.6 * s, y - 6.6 * s, 11.2 * s, 8.2 * s); g.fillStyle = '#3a1420'; g.fillRect(x - 1.1 * s, y - 4.6 * s, 2.2 * s, 4.2 * s);
   }
   bolt(x, y, k) { const g = this.g, s = Math.max(.7, Math.min(1.6, k)) * 1.1; g.beginPath(); [[2, -10], [-5, 1], [-1, 1], [-2, 9], [5, -3], [1, -3]].forEach((p, i) => i ? g.lineTo(x + p[0] * s, y + p[1] * s) : g.moveTo(x + p[0] * s, y + p[1] * s)); g.closePath(); g.lineWidth = 3 * s; g.strokeStyle = '#3a1420'; g.stroke(); g.fillStyle = '#ffe14d'; g.fill(); }
 

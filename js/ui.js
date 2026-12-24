@@ -72,7 +72,7 @@ function hover(p, from) {
 map.onpointerdown = e => {
   map.focus({ preventScroll: true }); const p = pos(e); fingers.set(e.pointerId, p); try { map.setPointerCapture(e.pointerId); } catch {}
   if (fingers.size === 2) { held = pan = null; view.ghost = null; $('tip').hidden = true; const [a, b] = [...fingers.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; return; }
-  if (e.button || tool === 'look' || !started) { pan = { p, x: view.cam.x, y: view.cam.y, moved: false, right: e.button > 0, menu: e.button === 2 || e.ctrlKey }; return; }
+  if (e.button || tool === 'look' || !started) { pan = { p, x: view.cam.x, y: view.cam.y, moved: false, right: e.button > 0 }; return; }
   const [x, y] = spot(...p); if (!inside(x, y)) { pan = { p, x: view.cam.x, y: view.cam.y, moved: true }; return; }
   held = [x, y]; hover(p, held);
 };
@@ -85,7 +85,7 @@ map.onpointermove = e => {
 map.onpointerup = e => {
   const p = pos(e); fingers.delete(e.pointerId); map.classList.remove('drag');
   if (pinch) { if (!fingers.size) pinch = null; return; }
-  if (pan) { const q = pan; pan = null; if (!q.moved) { if (q.menu && started && tool === 'look') lockAt(p); else if (q.right) choose('look'); else if (started) inspect(p); } return; }
+  if (pan) { const q = pan; pan = null; if (!q.moved) { if (q.right && tool !== 'look') choose('look'); else if (started) inspect(p); } return; }
   if (!held) return;
   hover(p, DRAGS[tool] ? held : null); held = null; const G = view.ghost; if (!G) return;
   if (G.ok) { const first = !city.hasPort(); city.build(G); if (first) landed(G); else if (STRUCTS[tool] && STRUCTS[tool].size > 1) choose('look'); keep(); paint(); }
@@ -143,7 +143,7 @@ let flashT; function flash(text, tone = 'bad') { clearTimeout(flashT); $('news')
 /* ---- cards ---- */
 function shut() { open = null; $('card').hidden = true; view.pick = -1; }
 function put(kind, cls, html, fixed) { open = kind; const c = $('card'); c.hidden = false; c.className = cls; c.innerHTML = (fixed ? '' : '<button class="x" id="x" aria-label="Close">&times;</button>') + html; if (!fixed) $('x').onclick = shut; c.scrollTop = 0; }
-function card(k) { ({ budget, report: () => { put('report', 'mid', '<h2 id="cardh">City report</h2><div id="rep"></div>'); report(); }, help, start, saves, civic: () => menu('civic'), parks: () => menu('parks'), fun: () => menu('fun'), rewards: () => menu('rewards'), look: () => { put('look', '', '<h2 id="cardh"></h2><div id="lk"></div><div class="row" id="lockrow" hidden><button id="lock"></button></div>'); $('lock').onclick = () => lock(view.pick); look(); } })[k](); }
+function card(k) { ({ budget, report: () => { put('report', 'mid', '<h2 id="cardh">City report</h2><div id="rep"></div>'); report(); }, help, start, saves, civic: () => menu('civic'), parks: () => menu('parks'), fun: () => menu('fun'), rewards: () => menu('rewards'), look: () => { put('look', 'plot', '<div class="who"><canvas id="face" aria-hidden="true"></canvas><div><h2 id="cardh"></h2><p id="state"></p><button id="lock"></button></div></div><div id="lk"></div>'); $('lock').onclick = () => lock(view.pick); look(); } })[k](); }
 $('acts').onclick = e => { const k = e.target.dataset.open; if (k && started) { $('panel').classList.remove('open'); $('side').setAttribute('aria-expanded', false); if (k === 'start') confirmNew(); else card(k); } };
 
 /* a list of parks, venues or rewards, with a picture, size and price for each */
@@ -164,16 +164,31 @@ function award() {
   const list = city.earned; if (!list || !started || held || tool !== 'look' || open && open !== 'look') return; city.earned = null; const rank = RANKS[city.rank][1].toLowerCase();
   put('award', 'mid', `<h2 id="cardh">${esc(city.name)} has earned ${list.length > 1 ? 'new rewards' : 'a reward'}</h2><p>It is a ${rank} of ${num(city.pop)} people. ${list.length > 1 ? 'Choose one to place it now, or find them later' : 'Place it now, or find it later'} under Rewards in the building list.</p><div class="picks${list.length > 1 ? ' few' : ' one'}">${list.map(prize).join('')}</div>`); picks();
 }
-/* A right click on a building, or the button on its card, keeps it at its size or lets it grow again. */
+/* the button on a building's card keeps it at its size or lets it grow again */
 function lock(i) {
-  const c = city; if (!c.lockable(i)) { if (c.st[i]) flash('This never changes size, so there is nothing to lock.'); else if (c.zone[i]) flash('Nothing is built here yet, so there is nothing to lock.'); return; }
+  const c = city; if (!c.lockable(i)) return;
   flash(c.toggleLock(i) ? 'Locked. This building will not grow until you unlock it.' : 'Unlocked. This building can grow again.', 'good'); keep(); paint();
 }
-function lockAt(p) { const [x, y] = view.hit(...p); if (inside(x, y)) lock(at(x, y)); }
+/* the picture on the card, painted again only when the building changes */
+function portrait(cv, i) {
+  const c = city, s = c.st[i] && c.structs[c.st[i] - 1], z = c.zone[i], l = c.lvl[i], a = c.anc[i] ? c.anc[i] - 1 : i, id = s ? s.type + (s.look || 0) : z ? [z, l, l && Sim.pick(a), c.tech(i)].join() : '';
+  cv.hidden = !id; if (!id || cv.dataset.of === id) return; cv.dataset.of = id;
+  const S = 256, p = s ? Art.struct(s.type, s.look) : l ? Art.building(z, l, Sim.pick(a), false, c.tech(i)) : Art.zone(z), k = Math.min((S - 8) / p.w, (S - 8) / p.t, 3.4);
+  cv.width = cv.height = S; cv.getContext('2d').drawImage(p.at(k), (S - p.w * k) / 2, (S - p.t * k) / 2, p.w * k, p.t * k);
+}
+/* how far the building on tile i is from everything its people might want */
+const PLACES_NEAR = [['Rescue', (S, t) => t === 'rescue', 'rescue'], ['Security', (S, t) => t === 'security', 'guard'], ['School', S => S.teach], ['Hospital', S => S.heal], ['Park', S => S.group === 'park'], ['Entertainment', S => S.fun]];
+function nearby(i) {
+  const c = city, own = c.st[i] && STRUCTS[c.structs[c.st[i] - 1].type], all = c.st[i] ? [...c.st.keys()].filter(j => c.st[j] === c.st[i]) : c.anc[i] ? c.block(c.anc[i] - 1) : [i];
+  return PLACES_NEAR.map(([label, fits, cover]) => {
+    const n = c.nearest(i, fits); const same = own && fits(own, c.structs[c.st[i] - 1].type); if (!n) return [label, same ? 'No other in the city' : 'None in the city']; const d = Math.round(n.away), far = d < 2 ? 'next door' : d + ' tiles';
+    return [label, cover ? `${far[0].toUpperCase() + far.slice(1)}, ${!n.works ? 'no power' : same ? 'the nearest other' : all.some(j => c[cover][j] > 0) ? 'in reach' : 'out of reach'}` : `${STRUCTS[n.type].name}, ${far}${n.works ? '' : ', closed'}`];
+  });
+}
 function inspect(p) { const [x, y] = view.hit(...p); if (!inside(x, y)) return shut(); view.pick = at(x, y); card('look'); }
 function look() {
-  const c = city, i = view.pick; if (i < 0) return; const z = c.zone[i], l = c.lvl[i], s = c.st[i] && c.structs[c.st[i] - 1], rows = []; let name, why = '';
-  const grade = (v, w) => w[v < 15 ? 0 : v < 35 ? 1 : v < 60 ? 2 : 3];
+  const c = city, p = view.pick; if (p < 0) return; const i = c.anc[p] ? c.anc[p] - 1 : p, z = c.zone[i], l = c.lvl[i], s = c.st[i] && c.structs[c.st[i] - 1], rows = []; let name, why = '';
+  const gain = v => v >= .5 ? '+' + Math.round(v) : 'None', grade = (v, w) => w[v < 15 ? 0 : v < 35 ? 1 : v < 60 ? 2 : 3];
   if (s) {
     const S = STRUCTS[s.type]; name = S.name; rows.push(['Upkeep', S.upkeep ? num(S.upkeep) + ' a month' : 'None']);
     if (S.looks) rows.push(['Design', S.looks[s.look || 0]]);
@@ -186,18 +201,19 @@ function look() {
     if (!s.on) why = S.homes ? 'No power, so nobody can live here.' : S.fun || S.teach || S.heal ? 'Closed. It needs power.' : S.group === 'port' ? 'No power, so it is working at a quarter of its capacity.' : 'No power, so it does nothing.';
   } else if (z) {
     const n = HOLDS[z][l] * (c.anc[i] ? 4 : 1); name = l ? ZN[z] + (l > 3 ? ' tower' : ' building') : 'Empty ' + ZN[z].toLowerCase() + ' plot'; if (z === 3 && l > 3) name = 'Industry works'; if (c.tech(i)) name = 'High-tech industry';
-    if (l) rows.push([z === HAB ? 'People' : 'Jobs', n]); rows.push(['Power', c.powered[i] ? 'On' : 'None'], ['Heat', c.heated[i] ? 'Warm' : 'Cold'], ['Monorail to spaceport', c.access[i] >= 0 ? 'Yes' : 'None within 3 tiles']); if (c.tech(i)) rows.push(['Workforce', 'Well educated'], ['Pays', `${Math.round(Sim.CIVIC.pays * 100 - 100)}% more tax`]); if (c.garden(i)) rows.push(['Rooftop greenhouse', c.powered[i] ? 'Cleaning the air' : 'Needs power']);
-    if (c.lock[i]) rows.push(['Size', 'Locked']);
+    if (l) rows.push([z === HAB ? 'Residents' : 'Jobs', num(n)]); rows.push(['Power', c.powered[i] ? 'On' : 'None'], ['Heat', c.heated[i] ? 'Warm' : 'Cold'], ['Spaceport by monorail', c.access[i] >= 0 ? `${c.toPort.dist[c.access[i]] + 1} tiles` : 'No line within 3 tiles']); if (c.tech(i)) rows.push(['Workforce', 'Well educated'], ['Pays', `${Math.round(Sim.CIVIC.pays * 100 - 100)}% more tax`]); if (c.garden(i)) rows.push(['Rooftop greenhouse', c.powered[i] ? 'Cleaning the air' : 'Needs power']);
     if (c.access[i] < 0) why = 'Needs a monorail line, joined to the spaceport, within 3 tiles.'; else if (!c.powered[i]) why = 'Needs power. Join it to a plant with power lines.';
     else if (l && c.lock[i] && l >= c.lock[i] && (l < 4 || c.heated[i])) why = 'Locked, so it will not grow. It can still shrink if people leave.';
     else if (l > 2 && !c.heated[i]) why = l === 3 ? `Too cold to become a tower. It needs a heat pipe within ${Sim.HEAT_REACH} tiles, joined to a heat plant.` : `This tower is cold, which people dislike. It needs a heat pipe within ${Sim.HEAT_REACH} tiles, joined to a heat plant.`;
     else if (c.demand[z] < -.1) why = `There is little demand for ${ZN[z].toLowerCase()} right now.`; else if (z === HAB && c.waiting < 12) why = 'Waiting for the next ship of settlers.';
-    else if (l < 5) { const v = c.value[i]; why = c.dirt[i] > 40 && z !== 3 ? 'Pollution is holding this plot back.' : v < 42 && l >= 2 ? 'Higher land value would bring bigger buildings.' : 'Growing.'; } else why = 'As large as it gets.';
+    else if (l < 5) { const v = c.value[i]; need = Sim.VALUE_NEEDED[z][l + 1]; why = v >= need ? 'Growing.' : c.dirt[i] > 40 && z !== 3 ? 'Pollution is holding this plot back.' : `A bigger building needs a land value of ${need} here.`; } else why = 'As large as it gets.';
   } else if (c.road[i]) { const two = c.road[i] > 1; name = (two ? 'Double-decker monorail' : 'Monorail') + (c.terr[i] === 1 ? ' bridge' : ''); rows.push(['Crowding', grade(c.jam[i], ['Light', 'Moderate', 'Heavy', 'Jammed'])], ['Riders', num(c.riders[i])], ['Runs freely up to', num(35 * Sim.TRACK * c.road[i] * (.6 + .4 * c.fund.road / 100))]); if (c.jam[i] >= 35) why = two ? 'Still crowded with two levels. Bring jobs closer to homes, or add a shorter route.' : 'Crowded. Upgrade it to double-decker for twice the room.'; if (c.toPort.dist[i] < 0) why = 'Not joined to a spaceport.'; }
   else { const w = WORLDS[c.world].words; name = c.terr[i] === 1 ? w.lake : c.terr[i] === 2 ? w.crag : c.wire[i] ? 'Power line' : w.plain; };
-  if (c.terr[i] !== 1) rows.push(['Land value', grade(c.value[i], ['Very low', 'Low', 'Good', 'High'])], ['Pollution', grade(c.dirt[i], ['Clean', 'Some', 'Dirty', 'Foul'])]); if (c.pop > 0 && z) rows.push(['Crime', grade(c.crime[i], ['Rare', 'Some', 'Common', 'Severe'])]);
-  const b = $('lock'), text = c.lock[i] ? 'Unlock, let it grow' : 'Lock at this size'; $('lockrow').hidden = !c.lockable(i); if (b.textContent !== text) b.textContent = text;      // the button stays in place while the card is redrawn, so a press is never lost
-  $('cardh').textContent = name; $('lk').innerHTML = (why ? `<p>${why}</p>` : '') + `<table>${rows.map(r => `<tr><td>${r[0]}<td>${r[1]}`).join('')}</table>`;
+  if (c.terr[i] !== 1) rows.push(['Land value', `${grade(c.value[i], ['Very low', 'Low', 'Good', 'High'])}, ${Math.round(c.value[i])} of 100`], ...(z || s ? [['Value from parks', gain(c.parkLift[i])], ['Value from entertainment', gain(c.funLift[i])]] : []), ['Pollution', grade(c.dirt[i], ['Clean', 'Some', 'Dirty', 'Foul'])]); if (c.pop > 0 && z) rows.push(['Crime', grade(c.crime[i], ['Rare', 'Some', 'Common', 'Severe'])]);
+  const b = $('lock'), text = c.lock[i] ? 'Unlock, let it grow' : 'Lock at this size'; b.hidden = !c.lockable(i); if (b.textContent !== text) b.textContent = text;      // the button stays in place while the card is redrawn, so a press is never lost
+  const table = rows => `<table>${rows.map(r => `<tr><td>${r[0]}<td>${r[1]}`).join('')}</table>`;
+  $('state').textContent = c.lock[i] ? 'Locked' : l ? 'Not locked' : s ? 'Never changes size' : ''; portrait($('face'), i);
+  $('cardh').textContent = name; $('lk').innerHTML = (why ? `<p>${why}</p>` : '') + table(rows) + (z || s ? `<h3>Nearest</h3>${table(nearby(i))}<p class="soft">Schools and hospitals serve the whole city from any distance.</p>` : '');
 }
 
 const LINES = [['hab', 'Habitat tax', 1], ['com', 'Commerce tax', 1], ['ind', 'Industry tax', 1], ['tickets', 'Entertainment tickets', 2], ['admin', 'Air and water'], ['road', 'Monorail'], ['port', 'Spaceports'], ['power', 'Power plants'], ['heat', 'Heat plants'], ['security', 'Security'], ['rescue', 'Rescue'], ['school', 'Schools'], ['hospital', 'Hospitals'], ['dome', 'Parks'], ['venues', 'Entertainment'], ['loan', 'Loan payments']];
@@ -228,9 +244,9 @@ function report() {
 }
 function help() {
   put('help', 'mid', `<h2 id="cardh">How to play</h2><p>Settlers arrive by ship and stay only if the city works. There are no timers to wait on and nothing to buy.</p>
-  <ul><li>Lay a monorail line from the edge of your spaceport.<li>Zone habitat, commerce and industry within 3 tiles of that line. Drag to cover an area.<li>When a line gets crowded, choose Double-decker and drag along it. A second level goes on top and carries twice the riders. While you do this, every line is colored by how crowded it is, from green to red.<li>Build a power plant and join it to your zones. Zones pass power to their neighbors, but the monorail does not, so run power lines across it.<li>Let the city grow, and watch the demand bars to see what to zone next.<li>To grow towers, build a heat plant and run heat pipes underground. A pipe warms every plot within ${Sim.HEAT_REACH} tiles on each side, so you do not need one under every plot, and pipes can pass under anything. Buildings without heat still work, but stay small.<li>While you place a school, hospital, security post, rescue station, park or entertainment, the city dims and the ones you already have light up, in yellow if they work and in red if they have no power. The Crime map shows your security posts and how far each one reaches.<li>To keep a building at its size, right-click it, or press Lock on its card. A padlock shows over it. Right-click again to unlock it.<li>Keep industry away from homes. Parks, ${WORLDS[city.world].words.near} and security raise land value, which brings taller buildings.<li>Schools and hospitals serve the whole city. Educated residents turn industry clean and high-tech, which happens over a few years.<li>At 500 residents, Entertainment opens in the building list, with music, games, stadiums, museums and a zoo. Each place needs power and a monorail within 3 tiles.<li>As the city grows it earns rewards, one at each rank: ${REWARDS.map(t => `the ${STRUCTS[t].name.toLowerCase()} at ${num(rankOf(t)[0])} people`).join(', ')}. They are free, and you will find them under Rewards.<li>Many buildings grow a rooftop greenhouse. While powered, each one lowers pollution nearby a little.</ul>
+  <ul><li>Lay a monorail line from the edge of your spaceport.<li>Zone habitat, commerce and industry within 3 tiles of that line. Drag to cover an area.<li>When a line gets crowded, choose Double-decker and drag along it. A second level goes on top and carries twice the riders. While you do this, every line is colored by how crowded it is, from green to red.<li>Build a power plant and join it to your zones. Zones pass power to their neighbors, but the monorail does not, so run power lines across it.<li>Let the city grow, and watch the demand bars to see what to zone next.<li>To grow towers, build a heat plant and run heat pipes underground. A pipe warms every plot within ${Sim.HEAT_REACH} tiles on each side, so you do not need one under every plot, and pipes can pass under anything. Buildings without heat still work, but stay small.<li>While you place a school, hospital, security post, rescue station, park or entertainment, the city dims and the ones you already have light up, in yellow if they work and in red if they have no power. The Crime map shows your security posts and how far each one reaches.<li>Right-click or click a building to see who lives or works there, its land value, and how far it is from rescue, schools, parks and more. To keep it at its size, press Lock on that card.<li>Keep industry away from homes. Parks, ${WORLDS[city.world].words.near} and security raise land value, which brings taller buildings.<li>Schools and hospitals serve the whole city. Educated residents turn industry clean and high-tech, which happens over a few years.<li>At 500 residents, Entertainment opens in the building list, with music, games, stadiums, museums and a zoo. Each place needs power and a monorail within 3 tiles.<li>As the city grows it earns rewards, one at each rank: ${REWARDS.map(t => `the ${STRUCTS[t].name.toLowerCase()} at ${num(rankOf(t)[0])} people`).join(', ')}. They are free, and you will find them under Rewards.<li>Many buildings grow a rooftop greenhouse. While powered, each one lowers pollution nearby a little.</ul>
   <h3>Saving</h3><p>Your city saves itself as you play. The bottom right corner shows the last autosave and where it is kept. Press it for more.</p>
-  <h3>Controls</h3><table><tr><td>Move the view<td>Right-drag, arrow keys, or two fingers<tr><td>Zoom<td>Mouse wheel, + and &minus;, or pinch<tr><td>Pause<td>Space<tr><td>Inspect<td>Esc, then click anything<tr><td>Lock or unlock a building<td>Right-click it</table>`);
+  <h3>Controls</h3><table><tr><td>Move the view<td>Right-drag, arrow keys, or two fingers<tr><td>Zoom<td>Mouse wheel, + and &minus;, or pinch<tr><td>Pause<td>Space<tr><td>See a building's details, or lock it<td>Esc, then click or right-click it</table>`);
 }
 function confirmNew() {
   if (window.Cloud?.me) {

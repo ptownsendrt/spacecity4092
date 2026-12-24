@@ -135,6 +135,13 @@ test('a lock holds a whole tower, survives a decline, and goes when the plot is 
   c.raise = () => assert.fail('grew'); c.grow.call(Object.assign(Object.create(c), { rand: () => 0, zone: c.zone.map((z, j) => B.includes(j) ? z : 0), value: c.value.map(() => 100), demand: [0, 1, 1, 1], raise: c.raise })); delete c.raise;
   c.shrink(i); assert.ok(B.every(j => c.lvl[j] === 3 && !c.anc[j] && c.lock[j] === 4)); c.waiting = 1e4; c.heated.fill(1); c.raise(i); assert.ok(B.every(j => c.lvl[j] === 4 && c.lock[j] === 4 && c.anc[j] === i + 1));
   c.wipe(i); assert.equal(c.lock[i], 0); assert.equal(c.lock[B[1]], 4); assert.equal(c.lockable(i), false); });
+test('the nearest building is measured edge to edge, and one that works comes before a closer one that does not', () => {
+  const c = starter(), i = at(30, 24), park = S => S.group === 'park', guard = (S, t) => t === 'rescue'; assert.equal(c.nearest(i, park), null);
+  put(c, 'garden', 30, 25); assert.deepEqual(c.nearest(i, park), { type: 'garden', away: 1, works: true });
+  put(c, 'rescue', 30, 30); c.structs.at(-1).on = false; assert.deepEqual(c.nearest(i, guard), { type: 'rescue', away: 6, works: false }); assert.equal(c.nearest(at(31, 31), guard), null);
+  put(c, 'rescue', 24, 40); c.structs.at(-1).on = true; c.structs.at(-2).on = false; assert.equal(c.nearest(i, guard).works, true); assert.equal(c.nearest(at(24, 38), guard).away, 2); });
+test('parks and entertainment say how much land value they add', () => {
+  const c = starter(), i = at(30, 24); assert.equal(c.parkLift[i], 0); const was = c.value[i]; put(c, 'garden', 30, 25); assert.ok(c.parkLift[i] > 1 && c.value[i] > was); assert.equal(c.funLift[i], 0); });
 test('a city saved before there were locks opens with none, and plays on the same', () => {
   const c = play(5, 'passenger', 4).c, o = c.save(); delete o.lock; const d = City.load(o); assert.ok(!d.lock.some(Boolean)); run(c, 12); run(d, 12); assert.deepEqual(d.save(), c.save()); });
 test('a double-decker is built over monorail in place, for twice the price of the line under it', () => {

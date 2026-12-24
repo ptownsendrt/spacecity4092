@@ -28,7 +28,8 @@ high-tech. A city without schools or hospitals plays exactly as it did before th
 Each size of school and hospital comes in three designs, named in `looks` in `js/sim.js` and painted in `js/civic.js`. They cost
 and do the same. A building keeps its design as `look`, 0 to 2; a building with no `look` has the first one.
 
-A right click on a building locks it at its size (`City.toggleLock()`). `lock` in the save holds the largest level each plot may
+A click or right click on a building opens its card (`look()` in `js/ui.js`), with its picture, numbers and the distances from
+`City.nearest()`. The button on it locks the building at its size (`City.toggleLock()`). Nothing on the map shows a lock. `lock` in the save holds the largest level each plot may
 reach, 0 or missing for no lock.
 
 `road` in the save holds the levels of monorail on each tile: 0, 1, or 2 for a double-decker, which has twice the capacity and upkeep. The
