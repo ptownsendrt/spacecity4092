@@ -358,6 +358,18 @@ class City {
     const to = this.lock[i] ? 0 : this.lvl[i]; for (const j of this.anc[i] ? this.block(this.anc[i] - 1) : [i]) this.lock[j] = to;
     return to > 0;
   }
+  /* The nearest building that fits, for the building on tile i: its type, how many tiles away it is, 1 being next door, and
+     whether it is working. One that works is chosen over a closer one that does not. null when the city has none. */
+  nearest(i, fits) {
+    const box = j => { const s = this.st[j] && this.structs[this.st[j] - 1], a = this.anc[j] ? this.anc[j] - 1 : j; return s ? [s.x, s.y, STRUCTS[s.type].size] : [a % N, a / N | 0, this.anc[j] ? 2 : 1]; };
+    const [x, y, n] = box(i), self = this.st[i] - 1, gap = (a, n, b, m) => Math.max(0, b - a - n + 1, a - b - m + 1); let best = null;
+    this.structs.forEach((s, k) => {
+      if (!s || k === self || !fits(STRUCTS[s.type], s.type)) return;
+      const m = STRUCTS[s.type].size, away = Math.hypot(gap(x, n, s.x, m), gap(y, n, s.y, m)), works = !!s.on && !(s.road < 0);
+      if (!best || (works !== best.works ? works : away < best.away)) best = { type: s.type, away, works };
+    });
+    return best;
+  }
   block(anchor) { return [anchor, anchor + 1, anchor + N, anchor + N + 1]; }
   split(i) {
     for (const j of this.block(this.anc[i] - 1)) {
@@ -569,11 +581,13 @@ class City {
     const D = blur(dirt, 2, 2), L = blur(lake, 2, 1), G = blur(green, 2, 2), W = blur(wide, 4, 2), F = blur(cheer, 3, 2), C = blur(crowd, 3, 2), T = blur(trade, 4, 2), J = blur(this.jam, 1, 1);
     const old = this.value;
     this.dirt = new Float32Array(NN); this.crime = new Float32Array(NN); this.value = new Float32Array(NN);
+    this.parkLift = new Float32Array(NN); this.funLift = new Float32Array(NN);      // how much of the land value comes from parks, and from entertainment
     for (let i = 0; i < NN; i++) {
       this.dirt[i] = clamp(D[i] * 2.6, 0, 100);
       const v0 = old ? old[i] : 35;
       this.crime[i] = clamp(C[i] * .9 + (C[i] > 2 ? (45 - v0) * .3 + this.unemployment * 35 - this.learning * CIVIC.calm : 0) - this.guard[i] * 55, 0, 100);
-      this.value[i] = Math.round(4 * clamp(27 + Math.min(16, L[i] * 40) + Math.min(28, G[i] * 330 + W[i] * 300) + Math.min(9, F[i] * 110) + Math.min(24, T[i] * 22) + Math.min(14, C[i] * .5)
+      const park = this.parkLift[i] = Math.min(28, G[i] * 330 + W[i] * 300), fun = this.funLift[i] = Math.min(9, F[i] * 110);
+      this.value[i] = Math.round(4 * clamp(27 + Math.min(16, L[i] * 40) + park + fun + Math.min(24, T[i] * 22) + Math.min(14, C[i] * .5)
         + this.guard[i] * 5 - this.dirt[i] * .5 - this.crime[i] * .3 - J[i] * .15, 0, 100)) / 4;      // in quarters, so a save stays small
     }
     let v = 0, d = 0, c = 0, n = 0;
@@ -808,6 +822,6 @@ class City {
   }
 }
 
-root.Sim = { City, N, NN, STRUCTS, WORLDS, PRICE, DOUBLE, TRACK, HEAT_REACH, LOAN, RANKS, REWARDS, ARCOLOGY_TAX, HOLDS, HAB, COM, IND, PLAIN, LAKE, CRAG, at, inside, SIDES, pick, mix, edge, FUN_FROM, TICKET, CIVIC, DESIGNS, TICKS_PER_MONTH };
+root.Sim = { City, N, NN, STRUCTS, WORLDS, PRICE, DOUBLE, TRACK, HEAT_REACH, LOAN, RANKS, REWARDS, ARCOLOGY_TAX, HOLDS, VALUE_NEEDED, HAB, COM, IND, PLAIN, LAKE, CRAG, at, inside, SIDES, pick, mix, edge, FUN_FROM, TICKET, CIVIC, DESIGNS, TICKS_PER_MONTH };
 if (typeof module !== 'undefined') module.exports = root.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);
