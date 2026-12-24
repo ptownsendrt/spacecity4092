@@ -24,16 +24,17 @@ function land(city, u, v) {
   const i = Math.min(N - 1, u | 0), j = Math.min(N - 1, v | 0), a = u - i, b = v - j, o = j * M + i, on = q => (q[o] * (1 - a) + q[o + 1] * a) * (1 - b) + (q[o + M] * (1 - a) + q[o + M + 1] * a) * b;
   const h = on(city.high); if (h <= 0) return 0; const c = on(city.calm), k = clamp(h / 26, 0, 1) * (1 - c * .86); return k ? Math.max(0, mix(h, ROCK[Art.look.id].shape(h, u, v), k)) : h;
 }
-/* Each tile of mountain is a small picture, painted when first seen at each sharpness and kept until the land there changes. */
-const SHARP = [[.75, 5], [1.5, 9], [3, 14], [5, 20]]; let owner = null, was = null, tiles = [], look = null;
+/* Each tile of mountain is a small picture, painted when first seen at each sharpness and kept until the land there changes.
+   A frame that has painted enough already gets null, and the rest follow in the next ones. */
+const SHARP = [[.3, 3], [.75, 5], [1.5, 9], [3, 14], [5, 20]]; let owner = null, was = null, tiles = [], look = null;
 Art.peak = function (city, i, k, night) {
   if (owner !== city || look !== Art.look) { tiles = SHARP.map(() => new Map()); owner = city; look = Art.look; was = null; }
   if (was !== city.high) {      // forget only the tiles whose corners moved
     if (was) for (const m of tiles) for (const t of [...m.keys()]) { const o = (t / N | 0) * M + t % N; if ([o, o + 1, o + M, o + M + 1, ].some(q => was[q] !== city.high[q])) m.delete(t); }
     was = city.high; }
-  let L = k < .9 ? 0 : k < 1.7 ? 1 : k < 3.4 ? 2 : 3; let s = tiles[L].get(i);
-  if (!s) { if (Art.spent > 30) for (let q = 0; q < 4; q++) if (tiles[q].has(i)) { s = tiles[q].get(i); break; }
-    if (!s) { if (Art.spent > 90) L = 0; const t0 = performance.now(); if (tiles[L].size > 3200) tiles[L].clear(); s = tiles[L].get(i) || paint(city, i, ...SHARP[L]); tiles[L].set(i, s); Art.spent += performance.now() - t0; } }
+  let L = k < .36 ? 0 : k < .9 ? 1 : k < 1.7 ? 2 : k < 3.4 ? 3 : 4; let s = tiles[L].get(i);
+  if (!s) { if (Art.spent > 30) for (let q = 0; q < SHARP.length; q++) if (tiles[q].has(i)) { s = tiles[q].get(i); break; }
+    if (!s) { if (Art.spent > 60) return null; if (Art.spent > 30) L = Math.min(L, 1); const t0 = performance.now(); if (tiles[L].size > 3200) tiles[L].clear(); s = tiles[L].get(i) || paint(city, i, ...SHARP[L]); tiles[L].set(i, s); Art.spent += performance.now() - t0; } }
   if (!night) return s;
   if (!s.dark) { const c = document.createElement('canvas'); c.width = s.c.width; c.height = s.c.height; const g = c.getContext('2d'); g.drawImage(s.c, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(16,9,38,.74)'; g.fillRect(0, 0, c.width, c.height); s.dark = { ...s, c }; }
   return s.dark;

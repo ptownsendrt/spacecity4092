@@ -11,7 +11,7 @@ const LAYERS = {      // name, value from 0 to 1, colours from low to high
   power: ['Power', (c, i) => c.zone[i] || c.st[i] || c.wire[i] ? (c.powered[i] ? 0 : 1) : -1, ['#7df0e0', '#7df0e0', '#d92f2f']],
   heat: ['Underground heat', (c, i) => c.zone[i] || c.st[i] && STRUCTS[c.structs[c.st[i] - 1].type].heat ? (c.heated[i] || c.st[i] ? 1 : 0) : -1, ['#3f78d8', '#8a6aa8', '#ff8f2e']],
   tech: ['High-tech industry', (c, i) => c.zone[i] === IND && c.lvl[i] ? (c.tech(i) ? 1 : 0) : -1, ['#a5613a', '#c9b06a', '#7df0e0']],
-  access: ['Monorail access', (c, i) => c.road[i] ? (c.toPort.dist[i] < 0 ? 1 : 0) : c.zone[i] ? (c.access[i] < 0 ? 1 : .35) : c.st[i] && ['fun', 'learn', 'care'].includes(STRUCTS[c.structs[c.st[i] - 1].type].group) || c.st[i] && STRUCTS[c.structs[c.st[i] - 1].type].homes ? (c.structs[c.st[i] - 1].road < 0 ? 1 : .35) : -1, ['#58c79b', '#d9e08a', '#d92f2f']],
+  access: ['Monorail access', (c, i) => c.road[i] ? (c.toPort.dist[i] < 0 ? 1 : 0) : c.zone[i] ? (c.access[i] < 0 ? 1 : .35) : c.st[i] && ['fun', 'learn', 'care', 'cliff'].includes(STRUCTS[c.structs[c.st[i] - 1].type].group) || c.st[i] && STRUCTS[c.structs[c.st[i] - 1].type].homes ? (c.structs[c.st[i] - 1].road < 0 ? 1 : .35) : -1, ['#58c79b', '#d9e08a', '#d92f2f']],
 };
 /* Buildings that do the same job, for showing where the city already has them: every park, every school, or just this one type. '' for anything else. */
 const kin = t => { const S = STRUCTS[t]; return !S ? '' : ['park', 'fun', 'learn', 'care'].includes(S.group) ? S.group : S.group === 'civic' ? t : ''; };
@@ -40,20 +40,34 @@ class View {
   clampCam() { const c = this.cam, b = N * HW; c.z = Math.min(4.5, Math.max(FAR, c.z)); c.x = Math.min(b, Math.max(-b, c.x)); c.y = Math.min(N * HH * 2, Math.max(0, c.y)); }
   toScreen(u, v, z = 0) { const c = this.cam; return [((u - v) * HW - c.x) * c.z + this.w / 2, ((u + v) * HH - z - c.y) * c.z + this.h / 2]; }
   toTile(px, py) { const c = this.cam, X = (px - this.w / 2) / c.z + c.x, Y = (py - this.h / 2) / c.z + c.y; return [Math.floor(X / HW / 2 + Y / HH / 2), Math.floor(Y / HH / 2 - X / HW / 2)]; }
+  /* is this spot, in the units of the map, on the slope of this tile of mountain? */
+  onSlope(x, y, X, Y) {
+    const H = this.city.high, M = N + 1, p = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]].map(([u, v]) => [(u - v) * HW, (u + v) * HH - H[v * M + u]]); let inn = false;
+    for (let i = 0, j = 3; i < 4; j = i++) { const [a, b] = p[i], [c, d] = p[j]; if (b > Y !== d > Y && X < (c - a) * (Y - b) / (d - b) + a) inn = !inn; } return inn;
+  }
+  /* the tile of ground at this spot: on a mountain, the slope nearest the front */
+  land(px, py) {
+    const [gx, gy] = this.toTile(px, py), c = this.city; if (!c || !c.high) return [gx, gy];
+    const m = this.cam, X = (px - this.w / 2) / m.z + m.x, Y = (py - this.h / 2) / m.z + m.y, col = Math.floor(X / HW);
+    for (let q = gx + gy + 12; q >= gx + gy - 1; q--) for (const d of [col + 1, col]) { if (q + d & 1) continue; const x = (q + d) / 2, y = (q - d) / 2; if (inside(x, y) && c.terr[at(x, y)] === RIDGE && this.onSlope(x, y, X, Y)) return [x, y]; }
+    return [gx, gy];
+  }
   /* The tile of whatever is drawn at this spot. A tall building hides the ground behind it, so look for one from the front backward, the way they are drawn. */
   hit(px, py) {
-    const [gx, gy] = this.toTile(px, py), c = this.city; if (this.layer) return [gx, gy];      // buildings are see-through on the map layers
-    const m = this.cam, X = (px - this.w / 2) / m.z + m.x, Y = (py - this.h / 2) / m.z + m.y, col = Math.floor(X / HW);
-    for (let q = gx + gy + 18; q >= gx + gy; q--) for (const d of [col + 1, col]) {      // the two columns of tiles that reach this spot, d being x - y
+    const [gx, gy] = this.toTile(px, py), c = this.city; if (this.layer) return this.land(px, py);      // buildings are see-through on the map layers
+    const m = this.cam, X = (px - this.w / 2) / m.z + m.x, Y = (py - this.h / 2) / m.z + m.y, col = Math.floor(X / HW); let rock = null;
+    for (let q = gx + gy + (c.high ? 30 : 18); q >= gx + gy; q--) for (const d of [col + 1, col]) {      // the two columns of tiles that reach this spot, d being x - y
       if (q + d & 1) continue; const x = (q + d) / 2, y = (q - d) / 2; if (!inside(x, y)) continue;
       const i = at(x, y), e = c.st[i] && c.structs[c.st[i] - 1], a = c.anc[i] - 1; let s, u = x, v = y;
+      if (c.terr[i] === RIDGE && this.onSlope(x, y, X, Y)) rock ||= [x, y];      // the slope hides what stands behind it, but not a building in front of it
+      if (rock && x + y < rock[0] + rock[1]) return rock;
       if (e) { s = Art.struct(e.type, e.look); u = e.x; v = e.y; } else if (c.lvl[i]) { const big = a >= 0; if (big) { u = a % N; v = a / N | 0; } s = Art.building(c.zone[i], c.lvl[i], pick(big ? a : i), false, c.tech(i)); } else continue;
       const strip = Math.floor((X - (u - v) * HW + s.w / 2) / HW); if (s.n > 1 && !(y - v === s.n - 1 && strip === x - u) && !(x - u === s.n - 1 && strip === 2 * s.n - 1 - (y - v))) continue;
-      const f = s.c.width / s.w, sx = Math.floor((X - (u - v) * HW + s.w / 2) * f), sy = Math.floor((Y - (u + v) * HH + s.h) * f); if (sx < 0 || sy < 0 || sx >= s.c.width || sy >= s.c.height) continue;
+      const f = s.c.width / s.w, sx = Math.floor((X - (u - v) * HW + s.w / 2) * f), sy = Math.floor((Y - (u + v) * HH + s.h + (e && e.foot || 0)) * f); if (sx < 0 || sy < 0 || sx >= s.c.width || sy >= s.c.height) continue;
       if (!dot) { const o = document.createElement('canvas'); o.width = o.height = 1; dot = o.getContext('2d', { willReadFrequently: true }); }
       dot.clearRect(0, 0, 1, 1); dot.drawImage(s.c, sx, sy, 1, 1, 0, 0, 1, 1); if (dot.getImageData(0, 0, 1, 1).data[3] > 60) return [x, y];
     }
-    return [gx, gy];
+    return rock || [gx, gy];
   }
   centre(u, v) { this.cam.x = (u - v) * HW; this.cam.y = (u + v) * HH; this.clampCam(); }
   zoom(k, px = this.w / 2, py = this.h / 2) { const c = this.cam, x = (px - this.w / 2) / c.z + c.x, y = (py - this.h / 2) / c.z + c.y; c.z = Math.min(4.5, Math.max(FAR, c.z * k)); c.x = x - (px - this.w / 2) / c.z; c.y = y - (py - this.h / 2) / c.z; this.clampCam(); }
@@ -69,7 +83,7 @@ class View {
     if (n < .98) put('c');
     if (n > .02) { const was = g.globalAlpha; g.globalAlpha = was * Math.min(1, n * 1.02); put(this.out ? 'off' : 'night'); g.globalAlpha = was; }
   }
-  tilePath(x, y, n = 1) { const g = this.g, k = this.cam.z * this.d, o = this.origin, p = (u, v) => [(u - v) * HW * k + o[0], (u + v) * HH * k + o[1]]; g.beginPath(); g.moveTo(...p(x, y)); g.lineTo(...p(x + n, y)); g.lineTo(...p(x + n, y + n)); g.lineTo(...p(x, y + n)); g.closePath(); }
+  tilePath(x, y, n = 1) { const g = this.g, k = this.cam.z * this.d, o = this.origin, H = this.city.high, M = N + 1, p = (u, v) => [(u - v) * HW * k + o[0], ((u + v) * HH - (H && inside(Math.round(u) - 1, Math.round(v) - 1) ? H[Math.round(v) * M + Math.round(u)] : 0)) * k + o[1]]; g.beginPath(); g.moveTo(...p(x, y)); g.lineTo(...p(x + n, y)); g.lineTo(...p(x + n, y + n)); g.lineTo(...p(x, y + n)); g.closePath(); }
   mask(arr, i, also, over = 0) { const x = i % N, y = i / N | 0; let m = 0; Sim.SIDES.forEach(([a, b], k) => { if (inside(x + a, y + b)) { const j = at(x + a, y + b); if (arr[j] > over || (also && also(j))) m |= 1 << k; } }); return m; }
 
   draw(t) {
@@ -88,7 +102,7 @@ class View {
     if (k > 1.3 && !this.plain) this.grit(k, o, Math.min(1, (k - 1.3) / 1.2));
     if (!this.layer) { this.clouds(t, k, true); if (this.dark || wet) { g.fillStyle = `rgba(16,9,38,${this.dark * .74 + wet * .1 * (1 - this.dark)})`; g.fillRect(0, 0, W, H); } }
 
-    const seen = [], top = 230 * k;
+    const seen = [], top = (c.high ? 390 : 230) * k;
     for (let q = 0; q <= 2 * N - 2; q++) { const Y = q * HH * k + o[1]; if (Y > H + top || Y < -HH * 2 * k) continue;
       for (let x = Math.max(0, q - N + 1); x <= Math.min(N - 1, q); x++) { const X = (2 * x - q) * HW * k + o[0]; if (X > -HW * k && X < W + HW * k) seen.push(at(x, q - x)); } }
     if (!this.still) { this.trains.step(c, Math.min(.1, Math.max(0, (t - (this.was || t)) / 1000))); this.was = t; }
@@ -123,7 +137,7 @@ class View {
       if (c.wire[i]) { const w = this.mask(c.wire, i, j => c.zone[j] || c.st[j]); this.stamp(Art.wire(w, c.road[i]), x, y); }
       g.globalAlpha = 1; this.out = false;
       const corner = !c.anc[i] && !q || (c.anc[i] && i === c.anc[i] + N) || (q && !c.structs[q - 1].on && i === at(c.structs[q - 1].x + STRUCTS[c.structs[q - 1].type].size - 1, c.structs[q - 1].y + STRUCTS[c.structs[q - 1].type].size - 1));
-      if (blink && !L && corner && ((c.lvl[i] && !c.powered[i]) || (c.zone[i] && !c.lvl[i] && !c.powered[i] && (x + y) % 2 === 0) || (q && !c.structs[q - 1].on))) this.bolt(...P(x + .5, y + .5, c.lvl[i] ? 24 : 6), k);
+      if (blink && !L && corner && ((c.lvl[i] && !c.powered[i]) || (c.zone[i] && !c.lvl[i] && !c.powered[i] && (x + y) % 2 === 0) || (q && !c.structs[q - 1].on))) this.bolt(...P(x + .5, y + .5, c.lvl[i] ? 24 : 6 + (q && c.structs[q - 1].foot || 0)), k);
     }
     if (!L) for (const e of c.structs) if (e && e.type === 'elevator') this.tether(e, clock, k, P);
     if (this.layer === 'heat') this.pipes(seen, k, P, clock);
@@ -143,8 +157,9 @@ class View {
   }
   /* one tile of mountain, by day fading into night */
   peak(i, x, y, k, o) {
-    const g = this.g, n = this.layer ? 0 : this.dark, X = (x - y) * HW * k + o[0], Y = (x + y) * HH * k + o[1], put = night => { const s = Art.peak(this.city, i, k, night), q = k / s.S; g.drawImage(s.c, X + s.x * k, Y + s.y * k, s.c.width * q, s.c.height * q); };
-    if (n < .98) put(false); if (n > .02) { const was = g.globalAlpha; g.globalAlpha = was * Math.min(1, n * 1.02); put(true); g.globalAlpha = was; }
+    const g = this.g, n = this.layer ? 0 : this.dark, X = (x - y) * HW * k + o[0], Y = (x + y) * HH * k + o[1], put = night => { const s = Art.peak(this.city, i, k, night); if (!s) { this.tilePath(x, y); g.fillStyle = night ? '#241829' : Art.look.map[3]; g.fill(); return; } const q = k / s.S; g.drawImage(s.c, X + s.x * k, Y + s.y * k, s.c.width * q, s.c.height * q); };
+    g.imageSmoothingQuality = 'low';      // the pictures are close to the right size already, and this is much faster
+    if (n < .98) put(false); if (n > .02) { const was = g.globalAlpha; g.globalAlpha = was * Math.min(1, n * 1.02); put(true); g.globalAlpha = was; } g.imageSmoothingQuality = 'medium';
   }
   /* the underground view: every heat pipe, glowing where it is joined to a working plant */
   pipes(seen, k, P, t) {
@@ -182,9 +197,9 @@ class View {
     if (this.dark > .9) return; const g = this.g, c = this.city; g.beginPath();
     const cast = (x, y, n, h, m) => { const s = h / 100, a = x + m, b = y + m, e = x + n - m, f = y + n - m; [[a, f], [a, b], [a + s, b - s], [e + s, b - s], [e + s, f - s], [e, f]].forEach((p, i) => i ? g.lineTo(...P(...p)) : g.moveTo(...P(...p))); g.closePath(); };
     for (const i of seen) { const x = i % N, y = i / N | 0;
-      if (c.terr[i] === RIDGE) {      // a mountain throws its shadow past its far foot, not over itself
+      if (c.terr[i] === RIDGE) {      // a mountain throws its shadow behind it, not over itself
         const e = (a, b) => !inside(a, b) || c.terr[at(a, b)] !== RIDGE, h = (a, b) => c.high[Math.min(N, Math.max(0, b)) * (N + 1) + Math.min(N, Math.max(0, a))], side = (a, b, u, v, s) => { [[a, b], [a + s, b - s], [u + s, v - s], [u, v]].forEach((p, q) => q ? g.lineTo(...P(...p)) : g.moveTo(...P(...p))); g.closePath(); };
-        if (e(x + 1, y) && (e(x + 1, y - 1) || e(x + 1, y + 1)) && h(x - 1, y + 1) > 30) side(x + 1, y, x + 1, y + 1, h(x - 1, y + 1) / 110); if (e(x, y - 1)) side(x + 1, y, x, y, h(x, y + 3) / 80); }
+        if (e(x, y - 1)) side(x + 1, y, x, y, h(x, y + 3) / 80); }
       else if (c.lvl[i]) { if (c.anc[i]) { if (c.anc[i] === i + 1) cast(x, y, 2, c.zone[i] === IND ? 60 : c.lvl[i] === 4 ? 85 : 165, .3); } else cast(x, y, 1, [0, 14, 26, 50][c.lvl[i]], .12); }
       else if (c.st[i]) { const e = c.structs[c.st[i] - 1], n = STRUCTS[e.type].size; if (at(e.x, e.y) === i) cast(x, y, n, { fusion: 90, orbital: 55, methane: 45, fission: 55, solar: 12, turbine: 26 }[e.type] || Art.TALL[e.type + (e.look || '')] || 16, n > 1 ? .15 : .3); }
       else if (c.terr[i] === CRAG && !Art.look.hill) cast(x, y, 1, Art.look.id ? 12 : 26, .1); }      // the Moon's hills carry their own shadow
@@ -329,7 +344,7 @@ class View {
     g.fillStyle = col; g.globalAlpha = .42; for (const i of G.tiles) { this.tilePath(i % N, i / N | 0); g.fill(); } g.globalAlpha = 1;
     if (G.tool === 'pipe') { g.globalAlpha = .9; for (const i of G.tiles) { const p = P(i % N + .5, (i / N | 0) + .5); g.beginPath(); g.arc(...p, 5 * k, 0, 7); g.fillStyle = '#ffd9a0'; g.fill(); } g.globalAlpha = 1; }
     if (S) { if (S.reach) { const p = P(G.x + S.size / 2, G.y + S.size / 2); g.beginPath(); g.ellipse(p[0], p[1], S.reach * 45.25 * k, S.reach * 22.6 * k, 0, 0, 7); g.strokeStyle = '#fff6e0'; g.setLineDash([8, 6]); g.lineWidth = 2; g.stroke(); g.setLineDash([]); }
-      g.globalAlpha = G.ok ? .82 : .4; this.stamp(Art.struct(G.tool, G.look), G.x, G.y); g.globalAlpha = 1; }
+      g.globalAlpha = G.ok ? .82 : .4; if (S.cliff && this.city.high) this.lift = this.city.high[Math.min(N, G.y + S.size) * (N + 1) + Math.min(N, G.x + S.size)]; this.stamp(Art.struct(G.tool, G.look), G.x, G.y); this.lift = 0; g.globalAlpha = 1; }
     else if (!G.tiles.length && inside(G.x, G.y)) { this.tilePath(G.x, G.y); g.strokeStyle = col; g.lineWidth = 2 * this.d; g.stroke(); }
   }
 

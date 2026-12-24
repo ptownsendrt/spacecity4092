@@ -69,13 +69,13 @@ const STRUCTS = {
   statue:     { name: 'Settler statue', group: 'reward', rank: 3, size: 2, cost: 0, upkeep: 0, green: 1.9, pride: 4 },
   elevator:   { name: 'Space elevator', group: 'port', rank: 4, size: 3, cost: 0, upkeep: 0, settlers: 400, freight: 1500, dirt: 0, uses: 8 },
   /* mountains: these stand only on a RIDGE. cliff is the shape the rock is cut to under one, as [how far from the back corner to
-     the front one, height in pixels above the front corner]; see City.relief() */
-  terraces:   { name: 'Cliff terraces', group: 'cliff', size: 2, cost: 2200, upkeep: 20, uses: 1.2, cliff: [[0, 86], [.5, 40], [.72, 5], [1, 0]] },
-  cliffhotel: { name: 'Cliffside hotel', group: 'cliff', size: 3, cost: 6500, upkeep: 110, uses: 2.2, cliff: [[0, 84], [.8, 14], [1, 0]] },
-  pods:       { name: 'Hanging habitats', group: 'cliff', size: 2, cost: 1800, upkeep: 16, uses: .9, cliff: [[0, 78], [.7, 18], [1, 0]] },
-  summit:     { name: 'Summit observatory', group: 'cliff', size: 2, cost: 3200, upkeep: 40, uses: 1, cliff: [[0, 10], [.6, 10], [1, 0]] },
-  gateway:    { name: 'Mountain gateway', group: 'cliff', size: 3, cost: 9000, upkeep: 130, uses: 4, cliff: [[0, 96], [.42, 84], [.6, 4], [1, 0]] },
-  spire:      { name: 'Canyon spire', group: 'cliff', size: 2, cost: 5200, upkeep: 60, uses: 2, cliff: [[0, 46], [.6, 22], [1, 0]] },
+     the front one, height in pixels above the front corner]; see City.relief(). jobs are places in commerce */
+  terraces:   { name: 'Cliff terraces', group: 'cliff', size: 2, cost: 2200, upkeep: 20, uses: 1.2, homes: 320, cliff: [[0, 86], [.5, 40], [.72, 5], [1, 0]] },
+  cliffhotel: { name: 'Cliffside hotel', group: 'cliff', size: 3, cost: 6500, upkeep: 110, uses: 2.2, fun: 2600, cliff: [[0, 84], [.8, 14], [1, 0]] },
+  pods:       { name: 'Hanging habitats', group: 'cliff', size: 2, cost: 1400, upkeep: 12, uses: .8, homes: 180, cliff: [[0, 78], [.7, 18], [1, 0]] },
+  summit:     { name: 'Summit observatory', group: 'cliff', size: 2, cost: 2400, upkeep: 32, uses: 1, fun: 500, green: 1.6, cliff: [[0, 10], [.6, 10], [1, 0]] },
+  gateway:    { name: 'Mountain gateway', group: 'cliff', size: 3, cost: 9000, upkeep: 90, uses: 4, homes: 1400, cliff: [[0, 96], [.42, 84], [.6, 4], [1, 0]] },
+  spire:      { name: 'Canyon spire', group: 'cliff', size: 2, cost: 4200, upkeep: 50, uses: 2, jobs: 420, cliff: [[0, 46], [.6, 22], [1, 0]] },
   arcology:   { name: 'Giant arcology', group: 'reward', rank: 5, size: 4, cost: 0, upkeep: 0, uses: 24, homes: 8000 },
 };
 /* The worlds a city can stand on. The rules are the same everywhere except for what is listed here: which plants cannot
@@ -105,7 +105,9 @@ const listed = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' an
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const at = (x, y) => y * N + x;
 const inside = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
+const TUNNEL = 10;      // a building on a mountain is joined through the rock to power and monorail this many tiles away
 const MOUNTAINS = { share: .125, tall: 150, fit: 40 };      // the part of the dry land that is mountain, and the height in pixels the highest peaks come near
+const reachOf = t => STRUCTS[t].cliff ? TUNNEL : 3;      // how far away the monorail may be
 const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 
 /* Which design stands on a plot. The view draws design pick(i) % DESIGNS; most designs carry a rooftop greenhouse.
@@ -435,11 +437,11 @@ class City {
   }
 
   /* ---- maps worked out from what has been built ---- */
-  refresh() { this.count(); this.findRoads(); this.sharePower(); this.shareHeat(); this.crowds(); this.serve(); this.traffic(); this.surroundings(); this.findDemand(); }
+  refresh() { this.count(); this.findRoads(); this.sharePower(); this.shareHeat(); this.crowds(); this.count(); this.serve(); this.traffic(); this.surroundings(); this.findDemand(); }
 
   count() {
     let pop = 0, com = 0, ind = 0, built = 0, arco = 0;
-    for (const s of this.structs) if (s && s.people) arco += s.people;
+    for (const s of this.structs) if (s) { if (s.people) arco += s.people; if (this.open(s)) com += STRUCTS[s.type].jobs || 0; }
     for (let i = 0; i < NN; i++) if (this.lvl[i]) {
       const n = HOLDS[this.zone[i]][this.lvl[i]]; built++;
       if (this.zone[i] === HAB) pop += n; else if (this.zone[i] === COM) com += n; else ind += n;
@@ -449,6 +451,8 @@ class City {
     this.workers = pop * .6;
     this.unemployment = this.workers ? clamp(1 - (com + ind) / this.workers, 0, 1) : 0;
   }
+
+  open(s) { return !!s.on && s.road >= 0; }
 
   /* Shortest road routes outward from a set of road tiles. next[i] is the step back toward the start. */
   routes(starts) {
@@ -497,7 +501,8 @@ class City {
     const carries = i => this.wire[i] || this.zone[i] || this.st[i];
     this.mwMade = 0; this.mwWanted = 0; this.dark = 0;
     for (let i = 0; i < NN; i++) this.mwWanted += this.uses(i);
-    const plants = new Map();
+    const plants = new Map(), under = new Map();      // under: the mountain buildings that shafts in the rock join to each tile near them
+    this.structs.forEach((s, k) => { if (s && STRUCTS[s.type].cliff) this.around(s, i => { if (this.st[i] !== k + 1) under.has(i) ? under.get(i).push(at(s.x, s.y)) : under.set(i, [at(s.x, s.y)]); }); });
     this.structs.forEach((s, k) => { const mw = s && this.mwOf(s.type); if (mw) { plants.set(k + 1, mw); this.mwMade += mw; } });
     for (const s of this.structs) {
       if (!s || !STRUCTS[s.type].mw || seen[at(s.x, s.y)]) continue;
@@ -510,6 +515,7 @@ class City {
           const j = at(x + a, y + b);
           if (!seen[j] && carries(j)) { seen[j] = 1; grid.push(j); }
         }
+        if (under.has(i)) for (const j of under.get(i)) if (!seen[j]) { seen[j] = 1; grid.push(j); }
       }
       let mw = 0; for (const k of found) mw += plants.get(k);
       for (const i of grid) { const u = this.uses(i); if (u <= mw) { mw -= u; on[i] = 1; } }
@@ -542,7 +548,10 @@ class City {
     for (let i = 0; i < NN; i++) if (this.lvl[i] > 3 && !on[i]) this.cold++;
   }
 
-  /* An arcology takes in waiting settlers while it has power and a monorail. Without those, or under a heavy tax, they leave. */
+  /* every tile within TUNNEL tiles of a building, and how far it is */
+  around(s, f) { const n = STRUCTS[s.type].size, T = TUNNEL; for (let y = Math.max(0, s.y - T); y < Math.min(N, s.y + n + T); y++) for (let x = Math.max(0, s.x - T); x < Math.min(N, s.x + n + T); x++) f(at(x, y), Math.max(s.x - x, x - s.x - n + 1, 0) + Math.max(s.y - y, y - s.y - n + 1, 0)); }
+
+  /* An arcology and the homes on the mountains take in waiting settlers while they have power and a monorail. Without those, or under a heavy tax, people leave. */
   settleIn() {
     for (const s of this.structs) if (s && STRUCTS[s.type].homes) {
       const have = s.people || 0, shut = !s.on || !(s.road >= 0);
@@ -554,7 +563,7 @@ class City {
   /* Venues need power and a monorail within three tiles. More of the same kind draws smaller crowds, so variety pays. */
   crowds() {
     const seen = {}; this.funFor = 0; this.visitors = 0;
-    for (const s of this.structs) if (s && (STRUCTS[s.type].fun || STRUCTS[s.type].homes)) {
+    for (const s of this.structs) if (s && (STRUCTS[s.type].fun || STRUCTS[s.type].homes || STRUCTS[s.type].jobs)) {
       const S = STRUCTS[s.type]; s.road = this.reach(s); s.crowd = 0;
       if (!S.fun || !s.on || s.road < 0) continue;
       const n = seen[s.type] = (seen[s.type] || 0) + 1; s.crowd = S.fun / (1 + (n - 1) * .35); this.funFor += s.crowd;
@@ -576,6 +585,7 @@ class City {
     this.fill = { teach: room.teach ? Math.min(1, this.pop / room.teach) : 0, heal: room.heal ? Math.min(1, this.pop / room.heal) : 0 };
   }
   reach(s) {      // the monorail a building can use, or -1
+    if (STRUCTS[s.type].cliff) { let best = -1, near = 1e9; this.around(s, (i, d) => { if (d < near && this.road[i] && this.toPort.dist[i] >= 0) { near = d; best = i; } }); return best; }
     const n = STRUCTS[s.type].size; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const r = this.access[at(s.x + x, s.y + y)]; if (r >= 0) return r; }
     return -1;
   }
@@ -592,6 +602,7 @@ class City {
   traffic() {
     const load = this.riders = new Float32Array(NN), starts = [];
     for (let i = 0; i < NN; i++) if (this.lvl[i] && this.zone[i] !== HAB && this.access[i] >= 0) starts.push(this.access[i]);
+    for (const s of this.structs) if (s && STRUCTS[s.type].jobs && this.open(s)) starts.push(s.road);
     const work = this.routes(starts);
     this.commute = new Float32Array(NN);
     const walk = (i, r, n) => { let g = 0; while (i >= 0 && g++ < NN) { load[i] += n; i = r.next[i]; } };
@@ -604,7 +615,7 @@ class City {
         walk(a, this.toPort, n * .08);
       } else walk(a, this.toPort, n * (this.zone[i] === IND ? .2 : .1));
     }
-    for (const s of this.structs) if (s && s.crowd) walk(s.road, this.toPort, s.crowd * .04); else if (s && s.people && s.road >= 0) walk(s.road, this.toPort, s.people * .03);
+    for (const s of this.structs) if (s && s.crowd) walk(s.road, this.toPort, s.crowd * .04); else if (s && STRUCTS[s.type].jobs && this.open(s)) walk(s.road, this.toPort, STRUCTS[s.type].jobs * .1); else if (s && s.people && s.road >= 0) walk(s.road, this.toPort, s.people * .03);
     const wear = .6 + .4 * this.fund.road / 100;
     this.jam = new Float32Array(NN); let sum = 0, cnt = 0;
     for (let i = 0; i < NN; i++) if (this.road[i]) { this.jam[i] = clamp(load[i] / (TRACK * this.road[i] * wear), 0, 100); if (load[i]) { sum += this.jam[i]; cnt++; } }
@@ -722,19 +733,20 @@ class City {
       inc[z] += HOLDS[z][this.lvl[i]] * (.5 + this.value[i] / 100) * this.tax[z] / 100 * 4.4 * (z === IND && this.tech(i) ? CIVIC.pays : 1);
     }
     for (const s of this.structs) if (s && s.people) inc[HAB] += s.people * (.5 + this.value[at(s.x, s.y)] / 100) * this.tax[HAB] / 100 * 4.4;
-    const L = { hab: inc[HAB], com: inc[COM], ind: inc[IND], road: 0, port: 0, power: 0, heat: 0, security: 0, rescue: 0, school: 0, hospital: 0, dome: 0, venues: 0, tickets: Math.round(this.visitors * TICKET), admin: 0, loan: 0 };
+    for (const s of this.structs) if (s && STRUCTS[s.type].jobs && this.open(s)) inc[COM] += STRUCTS[s.type].jobs * (.5 + this.value[at(s.x, s.y)] / 100) * this.tax[COM] / 100 * 4.4;
+    const L = { hab: inc[HAB], com: inc[COM], ind: inc[IND], road: 0, port: 0, power: 0, heat: 0, security: 0, rescue: 0, school: 0, hospital: 0, dome: 0, cliff: 0, venues: 0, tickets: Math.round(this.visitors * TICKET), admin: 0, loan: 0 };
     let r = 0; for (let i = 0; i < NN; i++) if (this.road[i]) r += (this.terr[i] === LAKE ? 1.6 : .4) * this.road[i];
     L.road = r * this.fund.road / 100;
     for (const s of this.structs) if (s) {
       const S = STRUCTS[s.type];
       if (S.group === 'port') L.port += S.upkeep; else if (S.group === 'power') L.power += S.upkeep; else if (S.group === 'heat') L.heat += S.upkeep;
-      else if (S.group === 'park') L.dome += S.upkeep; else if (S.fun) L.venues += S.upkeep; else if (S.teach) L.school += S.upkeep * this.fund.school / 100; else if (S.heal) L.hospital += S.upkeep * this.fund.hospital / 100; else if (S.group === 'cliff') L.venues += S.upkeep; else if (S.group !== 'reward') L[s.type] += S.upkeep * this.fund[s.type] / 100;
+      else if (S.group === 'park') L.dome += S.upkeep; else if (S.fun) L.venues += S.upkeep; else if (S.teach) L.school += S.upkeep * this.fund.school / 100; else if (S.heal) L.hospital += S.upkeep * this.fund.hospital / 100; else if (S.group === 'cliff') L.cliff += S.upkeep; else if (S.group !== 'reward') L[s.type] += S.upkeep * this.fund[s.type] / 100;
     }
     const own = this.pop - this.arco; L.admin = own * .07 * (1 + own / 20000);      // water and air for everyone but an arcology, which makes its own
     L.loan = this.loans.length * LOAN.monthly;
     for (const k in L) L[k] = Math.round(L[k]);
     L.income = L.hab + L.com + L.ind + L.tickets;
-    L.spending = L.road + L.port + L.power + L.heat + L.security + L.rescue + L.school + L.hospital + L.dome + L.venues + L.admin + L.loan;
+    L.spending = L.road + L.port + L.power + L.heat + L.security + L.rescue + L.school + L.hospital + L.dome + L.cliff + L.venues + L.admin + L.loan;
     return L;
   }
   borrow() {
@@ -817,9 +829,9 @@ class City {
       if (this.jamMean > 45) { let top = 0, most = 0; for (let i = 0; i < NN; i++) if (this.road[i] && this.riders[i] / this.road[i] > most) { most = this.riders[i] / this.road[i]; top = i; } add('jam', 20 + this.jamMean * .5, 'The monorail is packed. Upgrade the busiest stretches to double-decker, or bring jobs closer to homes.', top); }
       if (this.mean.value < 30 && this.pop > 800) add('value', 35, 'Land value is low, so buildings stay small. Parks and ' + WORLDS[this.world].words.near + ' raise it.');
       const shut = this.structs.find(s => s && (STRUCTS[s.type].fun || STRUCTS[s.type].teach || STRUCTS[s.type].heal) && (!s.on || s.road < 0));
-      if (shut) add('shut', 41, `The ${STRUCTS[shut.type].name.toLowerCase()} is closed. It needs ${shut.on ? 'a monorail to the spaceport within 3 tiles' : 'power'}.`, at(shut.x, shut.y));
-      const lone = this.structs.find(s => s && STRUCTS[s.type].homes && (!s.on || s.road < 0));
-      if (lone) add('arcology', 57, `The ${STRUCTS[lone.type].name.toLowerCase()} cannot take people in. It needs ${lone.on ? 'a monorail to the spaceport within 3 tiles' : 'power'}.`, at(lone.x, lone.y));
+      if (shut) add('shut', 41, `The ${STRUCTS[shut.type].name.toLowerCase()} is closed. It needs ${shut.on ? 'a monorail to the spaceport within ' + reachOf(shut.type) + ' tiles' : 'power'}.`, at(shut.x, shut.y));
+      const lone = this.structs.find(s => s && (STRUCTS[s.type].homes || STRUCTS[s.type].jobs) && (!s.on || s.road < 0));
+      if (lone) add('arcology', 57, `The ${STRUCTS[lone.type].name.toLowerCase()} is empty. It needs ${lone.on ? 'a monorail to the spaceport within ' + reachOf(lone.type) + ' tiles' : 'power'}.`, at(lone.x, lone.y));
       if (this.pop > 1200 && this.joy < .35) add('fun', 34, 'Residents are bored. Build them more places to go under Entertainment.');
       if (this.pop > CIVIC.from && this.taught < .5) add('school', 33, `Only ${Math.round(this.taught * 100)}% of residents have a school place. Schools bring cleaner, high-tech industry and less crime.`);
       if (this.pop > CIVIC.from && this.cared < .5) add('hospital', 32, `Only ${Math.round(this.cared * 100)}% of residents have health care. In a healthy city people are happier and more children are born.`);
@@ -878,6 +890,6 @@ class City {
   }
 }
 
-root.Sim = { City, N, NN, STRUCTS, WORLDS, PRICE, DOUBLE, TRACK, HEAT_REACH, LOAN, RANKS, REWARDS, ARCOLOGY_TAX, HOLDS, VALUE_NEEDED, HAB, COM, IND, PLAIN, LAKE, CRAG, RIDGE, MOUNTAINS, cut, at, inside, SIDES, pick, mix, edge, FUN_FROM, TICKET, CIVIC, DESIGNS, TICKS_PER_MONTH };
+root.Sim = { City, N, NN, STRUCTS, WORLDS, PRICE, DOUBLE, TRACK, HEAT_REACH, LOAN, RANKS, REWARDS, ARCOLOGY_TAX, HOLDS, VALUE_NEEDED, HAB, COM, IND, PLAIN, LAKE, CRAG, RIDGE, MOUNTAINS, TUNNEL, reachOf, cut, at, inside, SIDES, pick, mix, edge, FUN_FROM, TICKET, CIVIC, DESIGNS, TICKS_PER_MONTH };
 if (typeof module !== 'undefined') module.exports = root.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

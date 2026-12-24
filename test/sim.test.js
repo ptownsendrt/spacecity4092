@@ -156,3 +156,31 @@ test('a double-decker carries twice the riders and changes no routes, on every w
 test('clearing takes both levels away, and neglect takes the upper one first', () => {
   const c = starter(), i = at(30, 21); put(c, 'double', 24, 21, 45, 21); put(c, 'clear', 30, 21); assert.equal(c.road[i], 0);
   c.fund.road = 0; let one = 0; for (let m = 0; m < 200 && !one; m++) { const was = [...c.road]; c.month(); c.road.forEach((r, k) => { assert.ok(was[k] - r <= 1); if (was[k] === 2 && r === 1) one++; }); } assert.ok(one > 0); });
+
+/* a new city with mountains, a port and a powered line, and the best site for a mountain building near a spot */
+const alps = (seed = 5, world = 'titan', where) => new City(seed, 'x', world).addMountains(where);
+const site = (c, t) => { let best = null, d = 1e9; for (let y = 0; y < S.N; y++) for (let x = 0; x < S.N; x++) { const k = Math.hypot(x - S.N / 2, y - S.N / 2); if (k < d && c.plan(t, x, y).ok) { d = k; best = [x, y]; } } return best; };
+const CLIFFS = Object.keys(S.STRUCTS).filter(t => S.STRUCTS[t].cliff);
+test('mountains cover under 15% of the dry land, on one side or down the middle, on every world', () => {
+  for (const world of ['titan', 'moon', 'europa']) for (const where of ['left', 'right', 'middle']) for (const seed of [1, 7919, 123456789]) {
+    const c = alps(seed, world, where); let m = 0, land = 0, sx = 0, sy = 0; c.terr.forEach((k, i) => { if (k !== S.LAKE) land++; if (k === S.RIDGE) { m++; sx += i % S.N; sy += i / S.N | 0; } });
+    assert.ok(m / land > .1 && m / land < .15, `${world} ${where} ${m / land}`); sx /= m; sy /= m;
+    if (where === 'left') assert.ok(sx < S.N * .15); else if (where === 'right') assert.ok(sy < S.N * .15); else assert.ok(Math.min(Math.abs(sx - S.N / 2), Math.abs(sy - S.N / 2)) < S.N * .15);
+    assert.ok(Math.max(...c.high) <= S.MOUNTAINS.tall); }
+  assert.equal(new City(5).high, null); });
+test('only mountain buildings stand on a mountain, and they stand nowhere else', () => {
+  const c = alps(); c.funds = 1e6; let p; for (let i = 0; i < NN && !p; i++) if (c.plan('frontier', i % S.N, i / S.N | 0).ok) p = i; put(c, 'frontier', p % S.N, p / S.N | 0);
+  const r = c.terr.indexOf(S.RIDGE), x = r % S.N, y = r / S.N | 0; for (const t of ['arcade', 'road', 'wire', 'hab', 'cargo']) assert.equal(c.plan(t, x, y).ok, false, t); assert.ok(c.plan('pipe', x, y).ok);
+  const flatTile = c.terr.indexOf(S.PLAIN); for (const t of CLIFFS) { assert.equal(c.plan(t, flatTile % S.N, flatTile / S.N | 0).ok, false); const a = site(c, t); assert.ok(a, t); put(c, t, ...a); }
+  assert.equal(c.structs.length, 1 + CLIFFS.length); const d = City.load(JSON.parse(JSON.stringify(c.save()))); assert.deepEqual(d.save(), c.save()); assert.deepEqual(d.high, c.high);
+  const s = c.structs[1], i = at(s.x, s.y); assert.ok(c.build(c.plan('clear', s.x, s.y))); assert.equal(c.st[i], 0); assert.equal(c.terr[i], S.RIDGE); });
+test('mountain buildings reach power and monorail through the rock, and do their jobs', () => {
+  const c = flat(); c.funds = 1e6; for (let y = 10; y < 40; y++) for (let x = 30; x < 60; x++) c.terr[at(x, y)] = S.RIDGE; c.relief();
+  put(c, 'frontier', 40, 43); put(c, 'road', 40, 42, 55, 42); put(c, 'methane', 44, 45); put(c, 'wire', 44, 44, 55, 44);
+  const stand = (t, y) => { const n = S.STRUCTS[t].size; for (let v = y; v > y - 4; v--) for (let x = 40; x < 55; x++) if (c.plan(t, x, v).ok) { put(c, t, x, v); return c.structs.find(s => s && s.type === t); } assert.fail('no site for ' + t); };
+  const homes = stand('terraces', 37), work = stand('spire', 37), stay = stand('cliffhotel', 37); for (const s of [homes, work, stay]) assert.ok(s.on && s.road >= 0, s.type);
+  c.refresh(); assert.equal(c.jobsC, 420); c.waiting = 500; run(c, 12); assert.ok(homes.people > 200); assert.ok(c.budget().cliff > 0 && c.budget().com > 0); c.refresh(); assert.ok(stay.crowd > 0);
+  c.build(c.plan('clear', 40, 42, 55, 42)); assert.equal(homes.road, -1); assert.equal(c.jobsC, 0); });
+test('a city can grow beside the mountains on every world', () => {
+  const make = City.prototype.makeTerrain; try { City.prototype.makeTerrain = function (r) { make.call(this, r); this.structs = []; this.addMountains('middle'); };
+    for (const world of ['titan', 'moon', 'europa']) { const c = play(11, 'passenger', 4, { world }).c; assert.ok(c.pop > 3000, world + ' ' + c.pop); } } finally { City.prototype.makeTerrain = make; } });
