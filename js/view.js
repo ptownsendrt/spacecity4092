@@ -1,7 +1,7 @@
 /* Spacecity 4092: draws the city at an angle and turns screen positions into tiles. */
 (function () {
 'use strict';
-const { N, NN, STRUCTS, HAB, IND, LAKE, CRAG, at, inside } = Sim, { HW, HH } = Art, FAR = 19 / N;      // the furthest the view can pull back
+const { N, NN, STRUCTS, HAB, IND, LAKE, CRAG, RIDGE, at, inside } = Sim, { HW, HH } = Art, FAR = 19 / N;      // the furthest the view can pull back
 const DAY = 480;          // seconds for a full day and night
 const LAYERS = {      // name, value from 0 to 1, colours from low to high
   value: ['Land value', (c, i) => c.value[i] / 80, ['#5b2742', '#c4683c', '#ffe9a8']],
@@ -61,7 +61,7 @@ class View {
   /* Large sprites are cut into upright strips, one for each front tile, so neighbours overlap correctly. */
   stamp(s, x, y, strip) {
     if (!s) return;
-    const g = this.g, k = this.cam.z * this.d, o = this.origin, X = (x - y) * HW, Y = (x + y) * HH - s.h;
+    const g = this.g, k = this.cam.z * this.d, o = this.origin, X = (x - y) * HW, Y = (x + y) * HH - s.h - (this.lift || 0);
     const top = Math.round(Y * k + o[1]), bot = Math.round((Y + s.t) * k + o[1]);
     const a = strip === undefined ? 0 : strip * HW, b = strip === undefined ? s.w : a + HW;
     const L = Math.round((X - s.w / 2 + a) * k + o[0]), R = Math.round((X - s.w / 2 + b) * k + o[0]);
@@ -107,6 +107,7 @@ class View {
     for (const i of seen) {               // standing things, back to front
       const x = i % N, y = i / N | 0;
       if (L) g.globalAlpha = .28;
+      if (c.terr[i] === RIDGE) this.peak(i, x, y, k, o);
       if (c.road[i]) this.track(i, x, y, k, P, H, L);
       else if (c.terr[i] === CRAG) { let n = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (inside(x + a, y + b) && c.terr[i + b * N + a] === CRAG) n++; this.stamp(Art.crag(n > 7 ? 2 : n > 4 ? 1 : 0, (i * 2654435761 >>> 0) >> 7 & 255), x, y); }
       else if (!c.terr[i] && !c.road[i] && !c.zone[i] && !c.st[i] && !c.wire[i] && cam.z > .4) { const q = (i * 2654435761 >>> 0) % 1000; if (q < 125) { const kind = q < 45 ? 0 : q < 72 ? 1 : q < 78 ? 2 : q < 90 ? 3 : q < 122 ? 4 : 5; this.stamp(Art.decor(kind, q), x, y); if (kind === 2 && !L && look.spray) this.smoke(x + .5, y + .5, 7, clock + q, k, P, look.spray); } }
@@ -117,7 +118,7 @@ class View {
         else this.stamp(art(pick(i)), x, y);
       }
       const q = c.st[i];
-      if (q) { const e = c.structs[q - 1], S = STRUCTS[e.type]; this.slice(Art.struct(e.type, e.look), e.x, e.y, x, y);
+      if (q) { const e = c.structs[q - 1], S = STRUCTS[e.type]; this.lift = e.foot || 0; this.slice(Art.struct(e.type, e.look), e.x, e.y, x, y); this.lift = 0;
         if (x === e.x + S.size - 1 && y === e.y + S.size - 1) { if (e.type === 'turbine') this.blades(e.x + .5, e.y + .5, clock + i, k, P); if (e.type === 'orbital' && !L) this.beam(e.x + 1.5, e.y + 1.5, clock, k, P); if (e.type === 'methane' && !L) this.smoke(e.x + .55, e.y + .6, 76, clock, k, P); if (e.type === 'fission' && !L) { this.smoke(e.x + .62, e.y + .62, 66, clock, k, P, '#dfe5ea'); this.smoke(e.x + 1.72, e.y + .56, 66, clock + 2, k, P, '#dfe5ea'); } if (e.type === 'heat' && e.on && !L) this.smoke(e.x + 1.62, e.y + .4, 48, clock, k, P, '#fff4e4'); this.fly(t, k, P, e); } }
       if (c.wire[i]) { const w = this.mask(c.wire, i, j => c.zone[j] || c.st[j]); this.stamp(Art.wire(w, c.road[i]), x, y); }
       g.globalAlpha = 1; this.out = false;
@@ -139,6 +140,11 @@ class View {
     if (n === 1) return this.stamp(s, x, y);
     if (j === n - 1) this.stamp(s, x, y, i);                  // left half of a front tile
     if (i === n - 1) this.stamp(s, x, y, 2 * n - 1 - j);      // right half
+  }
+  /* one tile of mountain, by day fading into night */
+  peak(i, x, y, k, o) {
+    const g = this.g, n = this.layer ? 0 : this.dark, X = (x - y) * HW * k + o[0], Y = (x + y) * HH * k + o[1], put = night => { const s = Art.peak(this.city, i, k, night), q = k / s.S; g.drawImage(s.c, X + s.x * k, Y + s.y * k, s.c.width * q, s.c.height * q); };
+    if (n < .98) put(false); if (n > .02) { const was = g.globalAlpha; g.globalAlpha = was * Math.min(1, n * 1.02); put(true); g.globalAlpha = was; }
   }
   /* the underground view: every heat pipe, glowing where it is joined to a working plant */
   pipes(seen, k, P, t) {
@@ -176,7 +182,10 @@ class View {
     if (this.dark > .9) return; const g = this.g, c = this.city; g.beginPath();
     const cast = (x, y, n, h, m) => { const s = h / 100, a = x + m, b = y + m, e = x + n - m, f = y + n - m; [[a, f], [a, b], [a + s, b - s], [e + s, b - s], [e + s, f - s], [e, f]].forEach((p, i) => i ? g.lineTo(...P(...p)) : g.moveTo(...P(...p))); g.closePath(); };
     for (const i of seen) { const x = i % N, y = i / N | 0;
-      if (c.lvl[i]) { if (c.anc[i]) { if (c.anc[i] === i + 1) cast(x, y, 2, c.zone[i] === IND ? 60 : c.lvl[i] === 4 ? 85 : 165, .3); } else cast(x, y, 1, [0, 14, 26, 50][c.lvl[i]], .12); }
+      if (c.terr[i] === RIDGE) {      // a mountain throws its shadow past its far foot, not over itself
+        const e = (a, b) => !inside(a, b) || c.terr[at(a, b)] !== RIDGE, h = (a, b) => c.high[Math.min(N, Math.max(0, b)) * (N + 1) + Math.min(N, Math.max(0, a))], side = (a, b, u, v, s) => { [[a, b], [a + s, b - s], [u + s, v - s], [u, v]].forEach((p, q) => q ? g.lineTo(...P(...p)) : g.moveTo(...P(...p))); g.closePath(); };
+        if (e(x + 1, y) && (e(x + 1, y - 1) || e(x + 1, y + 1)) && h(x - 1, y + 1) > 30) side(x + 1, y, x + 1, y + 1, h(x - 1, y + 1) / 110); if (e(x, y - 1)) side(x + 1, y, x, y, h(x, y + 3) / 80); }
+      else if (c.lvl[i]) { if (c.anc[i]) { if (c.anc[i] === i + 1) cast(x, y, 2, c.zone[i] === IND ? 60 : c.lvl[i] === 4 ? 85 : 165, .3); } else cast(x, y, 1, [0, 14, 26, 50][c.lvl[i]], .12); }
       else if (c.st[i]) { const e = c.structs[c.st[i] - 1], n = STRUCTS[e.type].size; if (at(e.x, e.y) === i) cast(x, y, n, { fusion: 90, orbital: 55, methane: 45, fission: 55, solar: 12, turbine: 26 }[e.type] || Art.TALL[e.type + (e.look || '')] || 16, n > 1 ? .15 : .3); }
       else if (c.terr[i] === CRAG && !Art.look.hill) cast(x, y, 1, Art.look.id ? 12 : 26, .1); }      // the Moon's hills carry their own shadow
     g.fillStyle = `rgba(${Art.look.shadow[0]},${Art.look.shadow[1] * (1 - this.dark)})`; g.fill();
@@ -327,9 +336,9 @@ class View {
   minimap(cv) {
     const c = this.city, g = cv.getContext('2d'), im = g.createImageData(N, N), d = im.data, id = this.layer || (this.busy ? 'traffic' : ''), L = LAYERS[id], lit = this.lit;
     const px = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-    const C = this.mc || (this.mc = { land: px(Art.look.map[0]), lake: px(Art.look.map[1]), crag: px(Art.look.map[2]), road: px('#f3f5f7'), z: Art.ZONE.map(h => h ? px(h) : 0), st: px('#ff5fb0'), lit: px('#ffe14d'), mark: px('#1c5fe0'), wire: px('#2b8d84') });
+    const C = this.mc || (this.mc = { land: px(Art.look.map[0]), lake: px(Art.look.map[1]), crag: px(Art.look.map[2]), ridge: px(Art.look.map[3]), road: px('#f3f5f7'), z: Art.ZONE.map(h => h ? px(h) : 0), st: px('#ff5fb0'), lit: px('#ffe14d'), mark: px('#1c5fe0'), wire: px('#2b8d84') });
     for (let i = 0; i < NN; i++) {
-      let p = c.road[i] ? C.road : c.st[i] ? C.st : c.zone[i] ? C.z[c.zone[i]] : c.wire[i] ? C.wire : c.terr[i] === LAKE ? C.lake : c.terr[i] === CRAG ? C.crag : C.land, m = c.zone[i] && !c.lvl[i] ? .7 : 1;
+      let p = c.road[i] ? C.road : c.st[i] ? C.st : c.zone[i] ? C.z[c.zone[i]] : c.wire[i] ? C.wire : c.terr[i] === LAKE ? C.lake : c.terr[i] === CRAG ? C.crag : c.terr[i] === RIDGE ? C.ridge : C.land, m = c.zone[i] && !c.lvl[i] ? .7 : 1;
       if (L) { const v = L[1](c, i); if (v >= 0) { p = ramp(id, v).match(/\d+/g).map(Number); m = 1; } }
       if (lit) { const e = c.st[i] && c.structs[c.st[i] - 1]; if (e && kin(e.type) === lit) { p = L ? C.mark : C.lit; m = 1; } else if (!L) m *= .4; }
       d.set([p[0] * m, p[1] * m, p[2] * m, 255], i * 4);

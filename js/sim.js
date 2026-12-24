@@ -4,7 +4,7 @@
 'use strict';
 const N = 136, NN = N * N;      // at most 181: some grids below hold tile numbers in 16 bits
 const FIRST = 64, SECOND = 96, edge = M => (N - M) / 2;       // maps were 64 wide at first, then 96; those cities now sit in the middle of a bigger one, this far from its edge
-const PLAIN = 0, LAKE = 1, CRAG = 2;
+const PLAIN = 0, LAKE = 1, CRAG = 2, RIDGE = 3;      // RIDGE is mountain: only buildings made for a slope can stand on it
 const HAB = 1, COM = 2, IND = 3;
 const TICKS_PER_MONTH = 4, SAVE_VERSION = 4;      // 1 is a 64 wide map, 2 a 96 wide one on Titan, 3 a 96 wide one on another world, 4 this size on any world. An older copy of the game refuses a newer save
 
@@ -68,6 +68,14 @@ const STRUCTS = {
   mansion:    { name: "Governor's mansion", group: 'reward', rank: 2, size: 2, cost: 0, upkeep: 0, uses: 1, green: 1.3, pride: 3 },
   statue:     { name: 'Settler statue', group: 'reward', rank: 3, size: 2, cost: 0, upkeep: 0, green: 1.9, pride: 4 },
   elevator:   { name: 'Space elevator', group: 'port', rank: 4, size: 3, cost: 0, upkeep: 0, settlers: 400, freight: 1500, dirt: 0, uses: 8 },
+  /* mountains: these stand only on a RIDGE. cliff is the shape the rock is cut to under one, as [how far from the back corner to
+     the front one, height in pixels above the front corner]; see City.relief() */
+  terraces:   { name: 'Cliff terraces', group: 'cliff', size: 2, cost: 2200, upkeep: 20, uses: 1.2, cliff: [[0, 86], [.5, 40], [.72, 5], [1, 0]] },
+  cliffhotel: { name: 'Cliffside hotel', group: 'cliff', size: 3, cost: 6500, upkeep: 110, uses: 2.2, cliff: [[0, 84], [.8, 14], [1, 0]] },
+  pods:       { name: 'Hanging habitats', group: 'cliff', size: 2, cost: 1800, upkeep: 16, uses: .9, cliff: [[0, 78], [.7, 18], [1, 0]] },
+  summit:     { name: 'Summit observatory', group: 'cliff', size: 2, cost: 3200, upkeep: 40, uses: 1, cliff: [[0, 10], [.6, 10], [1, 0]] },
+  gateway:    { name: 'Mountain gateway', group: 'cliff', size: 3, cost: 9000, upkeep: 130, uses: 4, cliff: [[0, 96], [.42, 84], [.6, 4], [1, 0]] },
+  spire:      { name: 'Canyon spire', group: 'cliff', size: 2, cost: 5200, upkeep: 60, uses: 2, cliff: [[0, 46], [.6, 22], [1, 0]] },
   arcology:   { name: 'Giant arcology', group: 'reward', rank: 5, size: 4, cost: 0, upkeep: 0, uses: 24, homes: 8000 },
 };
 /* The worlds a city can stand on. The rules are the same everywhere except for what is listed here: which plants cannot
@@ -97,6 +105,7 @@ const listed = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' an
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const at = (x, y) => y * N + x;
 const inside = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
+const MOUNTAINS = { share: .125, tall: 150, fit: 40 };      // the part of the dry land that is mountain, and the height in pixels the highest peaks come near
 const SIDES = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 
 /* Which design stands on a plot. The view draws design pick(i) % DESIGNS; most designs carry a rooftop greenhouse.
@@ -113,6 +122,9 @@ const BARE = [0,
   [0, [2, 4, 8, 12, 15], [8, 12, 15], [2, 8, 12, 15, 16], [1, 2, 6, 8, 13], [2, 3, 6, 8, 13]],
   [0, [6, 7, 8, 9, 10, 13, 14, 15], [2, 6, 7, 8, 9, 10, 13, 14], [6, 7, 8, 9, 10, 13, 14, 15], [4, 10], [4, 10]]];
 const GREENHOUSE = .8;                    // pollution each tile of rooftop greenhouse takes out of the air
+
+/* the height of the rock under a building on a slope, t being 0 at its back corner and 1 at the front one */
+function cut(type, t) { const c = STRUCTS[type].cliff; for (let i = 1; i < c.length; i++) if (t <= c[i][0]) { const [a, h] = c[i - 1], [b, k] = c[i]; return h + (k - h) * (t - a) / (b - a); } return 0; }
 
 /* Repeated box blur. Spreads pollution, density and so on across the map. */
 function blur(src, r, passes) {
@@ -215,11 +227,11 @@ class City {
     for (let i = 0; i < NN; i++) this.terr[i] = h[i] < lake ? LAKE : k[i] > crag ? CRAG : PLAIN;
     if (!rivers) return;
     if (icy) { this.channel(); this.channel(true); return; }      // two cracks cross the ice
-    // one methane river across the map
+    this.flow = new Set();      // one methane river across the map
     let x = 8 + this.rand() * (N - 16), drift = 0;
     for (let y = 0; y < N; y++) {
       drift = clamp(drift + (this.rand() - .5) * .7, -1, 1); x = clamp(x + drift, 2, N - 4);
-      for (let w = 0; w < 2; w++) this.terr[at((x | 0) + w, y)] = LAKE;
+      for (let w = 0; w < 2; w++) { this.terr[at((x | 0) + w, y)] = LAKE; this.flow.add(at((x | 0) + w, y)); }
     }
   }
 
@@ -228,8 +240,37 @@ class City {
     let x = 8 + this.rand() * (N - 16), drift = (this.rand() - .5) * 1.4;
     for (let y = 0; y < N; y++) {
       drift = clamp(drift + (this.rand() - .5) * .5, -1, 1); x = clamp(x + drift, 2, N - 4);
-      for (let w = 0; w < 2; w++) this.terr[across ? at(y, (x | 0) + w) : at((x | 0) + w, y)] = LAKE;
+      for (let w = 0; w < 2; w++) { const i = across ? at(y, (x | 0) + w) : at((x | 0) + w, y); this.terr[i] = LAKE; (this.flow ||= new Set()).add(i); }
     }
+  }
+  /* One range of low mountains for a new city: along the left or the right side at the back of the map, or down the middle, by
+     the seed or as asked. Two passes and any river cut through it. Tiles are taken in order of how well they suit, until
+     MOUNTAINS.share of the dry land is mountain, so the share never varies. Uses its own dice, so the rest of the land is as it was. */
+  addMountains(where = ['left', 'right', 'middle'][mix(this.seed + 5) % 3]) {
+    let t = mix(this.seed + 77); const die = () => (t = mix(t + 1)) / 4294967296, wave = () => { const a = [1, 2.3, 4.1, 7.7].map(f => [f * 6.283 / N, die() * 6.283, 1 / f ** .7]); return k => a.reduce((n, [f, p, w]) => n + Math.sin(k * f + p) * w, 0) / 2.2; };
+    const bend = wave(), wide = wave(), rough = wave(), cross = wave(), turned = where === 'left' || where === 'middle' && die() < .5, mid = where === 'middle', best = [];
+    const lean = (die() - .5) * .3, gaps = [N * (.24 + die() * .14), N * (.62 + die() * .14)];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const i = at(x, y); if (this.flow && this.flow.has(i)) continue; const [a, b] = turned ? [y, x] : [x, y];      // a runs along the range, b across it
+      const line = mid ? N / 2 + bend(a) * 9 + (a - N / 2) * lean : 3 + bend(a) * 2.5, pass = Math.min(...gaps.map(q => Math.abs(a + cross(b) * 3 - q)));
+      const s = 10 + wide(a) * (mid ? 3.4 : 5) + rough(a * 3 + b * 2) * 1.6 - Math.abs(b - line) * (mid ? 1.3 : 1) - Math.max(0, 6.5 - pass) * (mid ? 3.4 : 1.1) - (mid ? Math.max(0, 9 - Math.min(a, N - 1 - a)) : 0);
+      best.push([s, i]);
+    }
+    let land = 0, n = 0; for (let i = 0; i < NN; i++) if (this.terr[i] !== LAKE) land++;
+    for (const [, i] of best.sort((p, q) => q[0] - p[0])) { if (n >= land * MOUNTAINS.share) break; if (this.terr[i] === LAKE) land++; this.terr[i] = RIDGE; n++; }
+    this.relief(); return this;
+  }
+  /* How high the ground is at each corner of each tile, in pixels, worked out from the mountain tiles and the seed: 0 on the
+     flat, rising with the distance from the foot. Under a building on a slope the rock is cut to fit it. calm is 1 where it is cut. */
+  relief() {
+    if (!this.terr.includes(RIDGE)) { this.high = this.calm = null; return; }
+    const M = N + 1, d = new Float32Array(M * M).fill(99), h = this.high = new Float32Array(M * M), calm = this.calm = new Float32Array(M * M), look = (o, q, w) => { if (d[q] + w < d[o]) d[o] = d[q] + w; };
+    for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) if (!x || !y || x === N || y === N) { let foot = x === N || y === N; for (let b = -1; b < 1; b++) for (let a = -1; a < 1; a++) if (inside(x + a, y + b) && this.terr[at(x + a, y + b)] !== RIDGE) foot = true; if (foot) d[y * M + x] = 0; } else for (const j of [at(x - 1, y - 1), at(x, y - 1), at(x - 1, y), at(x, y)]) if (this.terr[j] !== RIDGE) d[y * M + x] = 0;
+    for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) { const o = y * M + x; if (x) look(o, o - 1, 1); if (y) look(o, o - M, 1); if (x && y) look(o, o - M - 1, 1.414); if (y && x < N) look(o, o - M + 1, 1.414); }
+    for (let y = N; y >= 0; y--) for (let x = N; x >= 0; x--) { const o = y * M + x; if (x < N) look(o, o + 1, 1); if (y < N) look(o, o + M, 1); if (x < N && y < N) look(o, o + M + 1, 1.414); if (y < N && x) look(o, o + M - 1, 1.414); }
+    const spot = (x, y) => mix(this.seed * 31 + y * 211 + x) / 4294967296, soft = (x, y, c) => { x /= c; y /= c; const i = x | 0, j = y | 0, s = k => k * k * (3 - 2 * k), a = s(x - i), b = s(y - j); return (spot(i, j) * (1 - a) + spot(i + 1, j) * a) * (1 - b) + (spot(i, j + 1) * (1 - a) + spot(i + 1, j + 1) * a) * b; };
+    for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) { const o = y * M + x; if (d[o]) h[o] = Math.min(MOUNTAINS.tall, MOUNTAINS.tall * 1.1 * (1 - Math.exp(-d[o] / 3.4)) * (.2 + (1 - Math.abs(soft(x, y, 7.3) * 2 - 1)) ** 1.5 * .72 + soft(x + 40, y + 9, 3.1) * .34)); }
+    for (const s of this.structs) if (s && STRUCTS[s.type].cliff) { const n = STRUCTS[s.type].size, foot = h[(s.y + n) * M + s.x + n]; s.foot = foot; for (let b = 0; b <= n; b++) for (let a = 0; a <= n; a++) { const o = (s.y + b) * M + s.x + a; h[o] = foot + cut(s.type, (a + b) / (2 * n)); calm[o] = 1; } }
   }
   /* craters of every size with a few hills on their rims, and one old lava channel */
   makeMoon(rivers) {
@@ -269,10 +310,13 @@ class City {
       for (let y = y0; y < y0 + S.size; y++) for (let x = x0; x < x0 + S.size; x++) {
         if (!inside(x, y)) { no('Off the edge of the map'); continue; }
         const i = at(x, y); p.tiles.push(i);
-        if (this.terr[i] === LAKE) no(WORLDS[this.world].words.block);
+        if (S.cliff && this.terr[i] !== RIDGE) no('Only on a mountainside');
+        else if (this.terr[i] === LAKE) no(WORLDS[this.world].words.block);
+        else if (this.terr[i] === RIDGE && !S.cliff) no('Too steep to build on');
         else if (!this.empty(i)) no('Something is in the way');
         else if (this.terr[i] === CRAG && !S.rank) p.cost += PRICE.crag;
       }
+      if (S.cliff && p.ok && this.sits(tool, x0, y0) > MOUNTAINS.fit) no('Needs a slope that faces the front');
     } else if (tool === 'road' || tool === 'double' || tool === 'wire' || tool === 'pipe') {
       const path = [], dx = Math.sign(x1 - x0), dy = Math.sign(y1 - y0);
       const wide = Math.abs(x1 - x0) >= Math.abs(y1 - y0);
@@ -283,6 +327,7 @@ class City {
       for (const i of path) {
         if (tool === 'road') {
           if (this.road[i]) continue;
+          if (this.terr[i] === RIDGE) { no('Too steep for the monorail'); continue; }
           if (this.st[i] || this.lvl[i]) { no('Something is in the way'); continue; }
           p.cost += this.terr[i] === LAKE ? PRICE.bridge : PRICE.road + (this.terr[i] === CRAG ? PRICE.crag : 0);
         } else if (tool === 'double') {      // a second level over monorail that is already there
@@ -292,6 +337,7 @@ class City {
           if (this.pipe[i]) continue;
           p.cost += this.terr[i] === LAKE ? PRICE.pipeLake : PRICE.pipe;
         } else {
+          if (this.terr[i] === RIDGE) { no('Too steep for power lines'); continue; }
           if (this.wire[i] || this.zone[i] || this.st[i]) continue;   // these already carry power
           p.cost += this.terr[i] === LAKE ? PRICE.wireLake : PRICE.wire;
         }
@@ -303,7 +349,7 @@ class City {
       for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) {
         const i = at(x, y);
         if (z) {
-          if (this.terr[i] === LAKE || !this.empty(i) || this.zone[i] === z) continue;
+          if (this.terr[i] === LAKE || this.terr[i] === RIDGE || !this.empty(i) || this.zone[i] === z) continue;
           p.cost += PRICE.zone + (this.terr[i] === CRAG ? PRICE.crag : 0); p.tiles.push(i);
         } else if (tool === 'unpipe') {
           if (this.pipe[i]) { p.cost += PRICE.clear; p.tiles.push(i); }
@@ -322,13 +368,22 @@ class City {
     return !this.structs.some((s, k) => s && STRUCTS[s.type].group === 'port' && !hit.has(k + 1)) && hit.size > 0;
   }
 
+  /* How well a building on a slope would sit with its back corner here: the ground must rise behind it about as its rock is cut,
+     and nothing in front may stand higher than its own floor. 0 is a perfect fit, and past MOUNTAINS.fit it cannot be built. */
+  sits(type, x, y) {
+    const S = STRUCTS[type], n = S.size, h = (a, b) => this.high[clamp(y + b, 0, N) * (N + 1) + clamp(x + a, 0, N)], foot = h(n, n), at = t => foot + cut(type, t); let off = Math.abs(h(0, 0) - at(0)) * .6;
+    for (let k = 0; k <= n; k++) for (const [a, b] of [[n, k], [k, n]]) { const t = (n + k) / (2 * n); off = Math.max(off, Math.abs(h(a, b) - at(t)) * .8); }
+    for (let k = 0; k <= n + 1; k++) for (const [a, b] of [[n + 1, k], [k, n + 1]]) off = Math.max(off, (h(a, b) - at(Math.min(1, (n + k) / (2 * n)))) * 1.6);
+    return off;
+  }
   build(p) {
     if (!p.ok) return false;
     this.funds -= p.cost;
     if (STRUCTS[p.tool]) {
       let k = this.structs.indexOf(null); if (k < 0) k = this.structs.length;
       this.structs[k] = { type: p.tool, x: p.x, y: p.y, ...(p.look && { look: p.look }) };
-      for (const i of p.tiles) { this.st[i] = k + 1; this.zone[i] = this.lock[i] = 0; this.wire[i] = 0; this.terr[i] = PLAIN; }
+      for (const i of p.tiles) { this.st[i] = k + 1; this.zone[i] = this.lock[i] = 0; this.wire[i] = 0; if (this.terr[i] !== RIDGE) this.terr[i] = PLAIN; }
+      if (STRUCTS[p.tool].cliff) this.relief();
     } else for (const i of p.tiles) {
       if (p.tool === 'clear') { this.wipe(i); continue; }
       if (p.tool === 'pipe' || p.tool === 'unpipe') { this.pipe[i] = p.tool === 'pipe' ? 1 : 0; continue; }
@@ -343,8 +398,9 @@ class City {
   }
   wipe(i) {
     if (this.st[i]) {
-      const k = this.st[i]; this.moved.out += this.structs[k - 1].people || 0; this.structs[k - 1] = null;
+      const k = this.st[i]; this.moved.out += this.structs[k - 1].people || 0; const steep = STRUCTS[this.structs[k - 1].type].cliff; this.structs[k - 1] = null;
       for (let j = 0; j < NN; j++) if (this.st[j] === k) this.st[j] = 0;
+      if (steep) this.relief();
     }
     if (this.anc[i]) this.split(i);
     if (this.zone[i] === HAB) this.moved.out += HOLDS[HAB][this.lvl[i]];
@@ -672,7 +728,7 @@ class City {
     for (const s of this.structs) if (s) {
       const S = STRUCTS[s.type];
       if (S.group === 'port') L.port += S.upkeep; else if (S.group === 'power') L.power += S.upkeep; else if (S.group === 'heat') L.heat += S.upkeep;
-      else if (S.group === 'park') L.dome += S.upkeep; else if (S.fun) L.venues += S.upkeep; else if (S.teach) L.school += S.upkeep * this.fund.school / 100; else if (S.heal) L.hospital += S.upkeep * this.fund.hospital / 100; else if (S.group !== 'reward') L[s.type] += S.upkeep * this.fund[s.type] / 100;
+      else if (S.group === 'park') L.dome += S.upkeep; else if (S.fun) L.venues += S.upkeep; else if (S.teach) L.school += S.upkeep * this.fund.school / 100; else if (S.heal) L.hospital += S.upkeep * this.fund.hospital / 100; else if (S.group === 'cliff') L.venues += S.upkeep; else if (S.group !== 'reward') L[s.type] += S.upkeep * this.fund[s.type] / 100;
     }
     const own = this.pop - this.arco; L.admin = own * .07 * (1 + own / 20000);      // water and air for everyone but an arcology, which makes its own
     L.loan = this.loans.length * LOAN.monthly;
@@ -818,10 +874,10 @@ class City {
     c.fund = { ...FUND, ...c.fund }; c.learning = o.learning || 0; c.health = o.health || 0;      // saves from before schools and hospitals have neither
     unpack(o.value, c.value); if (o.pipe) unpack(o.pipe, c.pipe);      // saves from before heating have no pipes
     if (o.lock) unpack(o.lock, c.lock);      // and those from before locking have no locks
-    c.refresh(); return c;
+    c.relief(); c.refresh(); return c;
   }
 }
 
-root.Sim = { City, N, NN, STRUCTS, WORLDS, PRICE, DOUBLE, TRACK, HEAT_REACH, LOAN, RANKS, REWARDS, ARCOLOGY_TAX, HOLDS, VALUE_NEEDED, HAB, COM, IND, PLAIN, LAKE, CRAG, at, inside, SIDES, pick, mix, edge, FUN_FROM, TICKET, CIVIC, DESIGNS, TICKS_PER_MONTH };
+root.Sim = { City, N, NN, STRUCTS, WORLDS, PRICE, DOUBLE, TRACK, HEAT_REACH, LOAN, RANKS, REWARDS, ARCOLOGY_TAX, HOLDS, VALUE_NEEDED, HAB, COM, IND, PLAIN, LAKE, CRAG, RIDGE, MOUNTAINS, cut, at, inside, SIDES, pick, mix, edge, FUN_FROM, TICKET, CIVIC, DESIGNS, TICKS_PER_MONTH };
 if (typeof module !== 'undefined') module.exports = root.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

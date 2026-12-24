@@ -41,6 +41,7 @@ const LIVERY = {
   slab: make(GREY, WHITE, '#8f98a4', DARK, RED, LIME, '#a4d62c', '#d7ff5a'),
   tank: make(YELLOW, GREY, BLUE, DARK, YELLOW, ICE, ICE),
   rocket: make(WHITE, WHITE, GREY, DARK, BLUE, ICE, '#3f7ff0'),
+  cliff: make(WHITE, GREY, ORANGE, DARK, ORANGE, AQUA, '#3f9fd0', '#ffcf7d'),      // the buildings on the mountains: clear blue glass by day, amber light by night
   works: make(YELLOW, GREY, YELLOW, BLACK, RED, AMBER, '#ff9a2e'),
 };
 /* which schemes a zone uses, dealt out so that neighbouring designs never share one */

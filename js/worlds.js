@@ -102,16 +102,16 @@ const decor = w => (kind, v) => sprite(`d${w}${kind}${v % 3}`, 1, 24, DECOR[w][k
 /* ---- what each world hands to the map view ----
    side: the cut edges of the map; map: minimap colours; crag: rock colours, cap, cap in shade, edge light, or hill to paint them another way; spray: what rises from vents */
 Art.LOOKS = {
-  titan: { id: '', air: true, ground: Art.ground, sky: Art.sky, side: ['#b5764c', '#6e3d35', '#96593f', '#552c2d'], grid: '80,36,30', shadow: ['52,18,40', .34], glint: ['#a99ac0', '#ffcf96'], spray: '#fff0dc', tile: '#d79c62', map: ['#d79c62', '#472a34', '#b07a52'],
+  titan: { id: '', air: true, ground: Art.ground, sky: Art.sky, side: ['#b5764c', '#6e3d35', '#96593f', '#552c2d'], grid: '80,36,30', shadow: ['52,18,40', .34], glint: ['#a99ac0', '#ffcf96'], spray: '#fff0dc', tile: '#d79c62', map: ['#d79c62', '#472a34', '#b07a52', '#8a4a34'],
     crag: [['#cfa67e', '#dcb78f', '#c0926f', '#d3ad88', '#c79a78'], '#fff3dd', '#e6c9ab', '#fffaf0'], grit: ['90,40,24', '255,232,190', '84,38,26', '255,236,204', '60,24,30', '176,122,82', '238,200,150'] },
-  moon: { id: 'm', ground: c => ground(c, Art.LOOKS.moon), sky: moonSky, side: ['#8b8a8c', '#4b4a50', '#6e6d71', '#37363c'], grid: '20,20,30', shadow: ['6,6,16', .46], tile: '#a5a4a3', map: ['#a5a4a3', '#2b2b31', '#77767a'],
+  moon: { id: 'm', ground: c => ground(c, Art.LOOKS.moon), sky: moonSky, side: ['#8b8a8c', '#4b4a50', '#6e6d71', '#37363c'], grid: '20,20,30', shadow: ['6,6,16', .46], tile: '#a5a4a3', map: ['#a5a4a3', '#2b2b31', '#77767a', '#5c5b61'],
     hill, grit: ['40,40,48', '255,255,255', '44,44,52', '255,255,255', '20,20,28', '122,121,123', '205,204,202'], decor: decor('moon'),
     rough: .22, craters: [[26, 1, 2.6], [120, .3, 1], [900, .07, .26]], shade: .72, sun: [255, 253, 246], dusk: [12, 12, 20],
     /* bright rays thrown out by a few young craters */
     marks(g, r) { for (let i = 0; i < 5 * AREA; i++) { const x = r() * N, y = r() * N, s = 5 + r() * 9; for (let k = 0; k < 46; k++) { const a = r() * 6.283, l = s * (.25 + r() * r()), w = .05 + r() * .16; g.beginPath(); g.moveTo(x + Math.cos(a - w) * .8, y + Math.sin(a - w) * .8); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.lineTo(x + Math.cos(a + w) * .8, y + Math.sin(a + w) * .8); g.fillStyle = 'rgba(226,225,221,.16)'; g.fill(); } } },
     relief: (noise, x, y, m, pit) => -clamp((m - .22) * 1.5, 0, 1) * 1.9 - pit * 3.4 + clamp(1 - Math.abs(m - .16) * 7, 0, 1) * .3,
     paint(o, noise, x, y, m, pit) { const n = noise(x * .2, y * .2) + (noise(x * .9 + 70, y * .9) - .5) * .16 + (noise(x * 3.1, y * 3.1 + 40) - .5) * .06, t = n * .6 + noise(x * 1.1 + 9, y * 1.1) * .4, sea = clamp((.46 - n) * 5, 0, 1), k = clamp((m - .4) * 2.4, 0, 1) * (.3 + pit * .5); o[0] = mix(mix(142, 186, t), 112, sea); o[1] = mix(mix(141, 184, t), 112, sea); o[2] = mix(mix(141, 180, t), 117, sea); o[0] = mix(o[0], 20, k); o[1] = mix(o[1], 20, k); o[2] = mix(o[2], 28, k); } },
-  europa: { id: 'e', ground: c => ground(c, Art.LOOKS.europa), sky: europaSky, side: ['#a9c4d6', '#5b7f9b', '#7fa3bc', '#3d5f7c'], grid: '20,60,90', shadow: ['14,34,66', .4], glint: ['#8fb4e0', '#dff6ff'], spray: '#f2fbff', tile: '#d3e2ec', map: ['#d3e2ec', '#1f5c86', '#8fb4cc'],
+  europa: { id: 'e', ground: c => ground(c, Art.LOOKS.europa), sky: europaSky, side: ['#a9c4d6', '#5b7f9b', '#7fa3bc', '#3d5f7c'], grid: '20,60,90', shadow: ['14,34,66', .4], glint: ['#8fb4e0', '#dff6ff'], spray: '#f2fbff', tile: '#d3e2ec', map: ['#d3e2ec', '#1f5c86', '#8fb4cc', '#f6fbff'],
     crag: [['#c3dbe9', '#d6e8f2', '#b3cfe0', '#cde1ed', '#bcd5e5'], '#ffffff', '#dcecf5', '#ffffff'], grit: ['60,100,130', '255,255,255', '110,84,76', '255,255,255', '40,70,100', '150,184,206', '240,249,255'], decor: decor('europa'),
     rough: .2, craters: [[7, .6, 1.4], [70, .1, .3]], shade: .5, sun: [255, 255, 255], dusk: [38, 66, 104],
     /* the long rust-coloured cracks that cross the whole moon: a stain, two dark edges and a pale middle */
