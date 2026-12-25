@@ -23,6 +23,7 @@ Every field is commented in Spacecity's `js/rules.js`. What matters most for a n
 
 - `GAME`: `id` starts the name of every save in a player's browser, so two games need different ones and it can never change. `short` names the database, `port` is where the server listens. `year` is the first year on the clock. `bumps`, if given, is the number the rock pattern of the mountains comes from; without it that is `year`.
 - `POWER: false` or `HEAT: false` leaves that system out: every plot counts as having it, and its tools and panels can be left out too.
+- `JOINED: true` closes every building placed by hand, power plants and parks too, unless a road to the entrance is within reach. Without it only the ones that people visit, live or work in need one.
 - `STRUCTS`: a building does its job by its fields, not by its name. `group: 'port'` brings people in, `mw` makes power, `heat` makes heat, `covers` with `reach` gives `security` or `rescue`, `teach` and `heal` serve residents, `fun` entertains, `green` lifts land value, `homes` and `jobs` hold people, `rank` makes it a reward, `cliff` puts it on a slope. A group the engine does not know is only paid for, on the `other` line of the budget.
 - `WORLDS`: at least one. With only one, the game skips that choice.
 - `MOUNTAINS.share: 0` for no mountains.
@@ -40,6 +41,7 @@ manifest names. The server hands them out and links them from the page. A game w
 - `Art.LIVERY`, `Art.livery(zone, level, design)`, `Art.coat(type)`, `Art.planted(type)`: colour schemes. See `js/colors.js`. A scheme needs `map`, `body`, `glass`, `pane` and `glow`.
 - `Art.LOOKS`, one for each world, and `Art.look`, the first of them: ground, sky, colours and light. See `js/worlds.js`.
 - `Art.ZONE`, `Art.zone()`, `Art.crag()`, `Art.decor()`, `Art.wire()` if there is power, and `Art.road(mask, bridge)` unless the game paints roads itself in `View.track()`.
+- `Art.PIPES`: colours for the pipes and their layer, if they carry something other than heat. See `PIPES` in `js/engine/view.js`. `card.heated` in `Words` is then the pair of words for a plot with and without it.
 - `Art.icon()`: pictures for tools that are not a building. Without it they get a plain sign.
 
 ## Keeping it shared

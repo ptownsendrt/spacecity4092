@@ -23,3 +23,12 @@ test('nothing a player reads comes from the engine with a space word in it', () 
   for (const t of said) if (!/^<\w+>$/.test(t)) assert.doesNotMatch(t, /monorail|space|ship|power|heat|settler/i);      // <word> is one of the made-up game's own
   for (const f of fs.readdirSync(DIR).filter(f => f.endsWith('.js'))) assert.doesNotMatch(fs.readFileSync(path.join(DIR, f), 'utf8'), /monorail|spaceport|spacecity|titan\b|europa|\bmoon|methane|\borbit|4092|habitat|hull breach/i, f);
 });
+test('where every building needs a road, one without it is closed, and a plant without it gives no power', () => {
+  const rules = require('../js/rules.js'), Joined = sim({ ...rules, JOINED: true }), run = S => {
+    const c = new S.City(3), put = (t, ...a) => { const p = c.plan(t, ...a); assert.ok(p.ok, t + ': ' + p.why); c.build(p); return c.structs.find(s => s && s.type === t); }; c.terr.fill(0); c.funds = 1e6;
+    put('frontier', 20, 20); const plant = put('methane', 40, 24), post = put('fountain', 44, 24), garden = put('garden', 47, 24), far = [plant.on, c.mwMade, post.on, garden.on], told = c.advice().find(a => a.id === 'apart');
+    put('road', 23, 22, 48, 22); return { far, told, near: [plant.on, c.mwMade, post.on, garden.on], c }; };
+  const a = run(Space), b = run(Joined);
+  assert.deepEqual(a.far, [true, 70, true, true]); assert.equal(a.told, undefined); assert.deepEqual(b.far, [false, 0, false, false]); assert.match(b.told.text, /methane plant is closed.*monorail/); assert.deepEqual(b.near, [true, 70, true, true]);
+  assert.deepEqual(a.c.save(), b.c.save());
+});

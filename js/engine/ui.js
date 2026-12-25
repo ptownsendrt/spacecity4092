@@ -193,15 +193,15 @@ function look() {
     if (S.looks) rows.push(['Design', S.looks[s.look || 0]]);
     if (S.homes) { rows.push(['People', `${num(s.people || 0)} of ${num(S.homes)}`]); if (s.on && s.road < 0) why = far; else if (c.tax[HAB] > Sim.ARCOLOGY_TAX) why = W.card.leaving(Sim.ARCOLOGY_TAX); else if ((s.people || 0) < S.homes) why = c.waiting < 12 ? W.card.waiting : W.card.filling(S); else why = W.card.full(S); }
     if (S.jobs) { rows.push([W.card.jobsC, c.open(s) ? num(S.jobs) : 'None']); if (s.on && s.road < 0) why = far; }
-    if (S.pride) rows.push(['City approval', s.on ? `+${S.pride}%` : W.card.noPower]);
+    if (S.pride) rows.push(['City approval', s.on ? `+${S.pride}%` : c.apart(s) ? 'None' : W.card.noPower]);
     if (S.heat) rows.push([W.card.heats, `about ${S.heat / 4} plots`]); if (S.mw) rows.push(['Supplies', `${c.mwOf(s.type)} ${W.powerUnit}`]); rows.push(...W.card.extra(s.type, c)); if (S.settlers) rows.push([W.card.lands, `up to ${Math.round(S.settlers)} settlers a month`]);
     if (S.group === 'park' || S.pride || S.group === 'cliff' && S.green) rows.push(['Raises land value', S.size > 1 ? 'Up to 8 tiles away' : 'Up to 4 tiles away']);
     if (S.fun) { rows.push(['Visitors', num(s.crowd)], ['Tickets', num(s.crowd * Sim.TICKET) + ' a month']); if (s.on && s.road < 0) why = far; else if (s.on && s.crowd < S.fun * .5) why = 'Half empty. There are not enough residents for this many places, or there are others of the same kind.'; }
     if (S.teach || S.heal) { const f = c.fill[S.teach ? 'teach' : 'heal']; rows.push([S.teach ? 'School places' : 'Can care for', num(s.room)], [S.teach ? 'Residents taught' : 'Residents cared for', num(s.room * f)]); if (s.on && s.road < 0) why = far; else if (s.on && f >= 1 && c.pop) why = `Full. The city could use another ${S.teach ? 'school' : 'hospital'}.`; }
-    if (!s.on) why = W.card.off[S.homes ? 'homes' : S.jobs ? 'jobs' : S.fun || S.teach || S.heal ? 'closed' : S.group === 'port' ? 'port' : 'other'];
+    if (c.apart(s)) why = far; else if (!s.on) why = W.card.off[S.homes ? 'homes' : S.jobs ? 'jobs' : S.fun || S.teach || S.heal ? 'closed' : S.group === 'port' ? 'port' : 'other'];
   } else if (z) {
     const n = HOLDS[z][l] * (c.anc[i] ? 4 : 1); name = W.card.plot(ZN[z], l); if (z === 3 && l > 3) name = W.card.works; if (c.tech(i)) name = W.card.tech;
-    if (l) rows.push([z === HAB ? 'Residents' : 'Jobs', num(n)]); if (Sim.POWER) rows.push([W.card.power, c.powered[i] ? 'On' : 'None']); if (Sim.HEAT) rows.push([W.card.heat, c.heated[i] ? 'Warm' : 'Cold']); rows.push([W.card.toPort, c.access[i] >= 0 ? `${c.toPort.dist[c.access[i]] + 1} tiles` : W.card.noLine]); if (c.tech(i)) rows.push(['Workforce', 'Well educated'], ['Pays', `${Math.round(Sim.CIVIC.pays * 100 - 100)}% more tax`]); if (c.garden(i)) rows.push([W.card.garden, c.powered[i] ? 'Cleaning the air' : W.card.noPower]);
+    if (l) rows.push([z === HAB ? 'Residents' : 'Jobs', num(n)]); if (Sim.POWER) rows.push([W.card.power, c.powered[i] ? 'On' : 'None']); if (Sim.HEAT) rows.push([W.card.heat, (W.card.heated || ['Warm', 'Cold'])[c.heated[i] ? 0 : 1]]); rows.push([W.card.toPort, c.access[i] >= 0 ? `${c.toPort.dist[c.access[i]] + 1} tiles` : W.card.noLine]); if (c.tech(i)) rows.push(['Workforce', 'Well educated'], ['Pays', `${Math.round(Sim.CIVIC.pays * 100 - 100)}% more tax`]); if (c.garden(i)) rows.push([W.card.garden, c.powered[i] ? 'Cleaning the air' : W.card.noPower]);
     if (c.access[i] < 0) why = W.card.needsRoad; else if (!c.powered[i]) why = W.card.needsPower;
     else if (l && c.lock[i] && l >= c.lock[i] && (l < 4 || c.heated[i])) why = 'Locked, so it will not grow. It can still shrink if people leave.';
     else if (l > 2 && !c.heated[i]) why = l === 3 ? W.card.tooCold : W.card.coldTower;

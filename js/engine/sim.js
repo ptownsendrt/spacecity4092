@@ -6,6 +6,7 @@
 function sim(RULES) {
 const { GAME, SAVE_VERSION, HOLDS, DRAWS, VALUE_NEEDED, STRUCTS, WORLDS, FUN_FROM, TICKET, CIVIC, FUND, TRACK, HEAT_REACH, DOUBLE, PRICE, LOAN, RANKS, ARCOLOGY_TAX, TUNNEL, MOUNTAINS, DESIGNS, BARE, GREENHOUSE, SAY } = RULES;
 const POWER = RULES.POWER !== false, HEAT = RULES.HEAT !== false;      // a game without one of these treats every plot as having it
+const JOINED = !!RULES.JOINED;      // in a game with this, every building placed by hand works only with a road to the entrance, not just the ones people visit
 const N = RULES.SIZE, NN = N * N;      // at most 181: some grids below hold tile numbers in 16 bits
 const OLDER = RULES.OLDER_MAPS || [], edge = M => (N - M) / 2;       // edge is how far a city from a smaller, older map sits from the edge of this one
 const FIRST_WORLD = Object.keys(WORLDS)[0], REWARDS = Object.keys(STRUCTS).filter(t => STRUCTS[t].rank);
@@ -359,6 +360,7 @@ class City {
   }
 
   open(s) { return !!s.on && s.road >= 0; }
+  apart(s) { return JOINED && STRUCTS[s.type].group !== 'port' && this.reach(s) < 0; }      // closed for want of a road, where every building needs one
 
   /* Shortest road routes outward from a set of road tiles. next[i] is the step back toward the start. */
   routes(starts) {
@@ -403,14 +405,14 @@ class City {
   }
   /* Each connected grid shares its own plants. When a grid runs short, the plots furthest from the plants go dark. */
   sharePower() {
-    if (!POWER) { this.powered = new Uint8Array(NN).fill(1); this.mwMade = this.mwWanted = this.dark = 0; for (const s of this.structs) if (s) s.on = true; return; }
+    if (!POWER) { this.powered = new Uint8Array(NN).fill(1); this.mwMade = this.mwWanted = this.dark = 0; for (const s of this.structs) if (s) s.on = !this.apart(s); return; }
     const on = this.powered = new Uint8Array(NN), seen = new Uint8Array(NN);
     const carries = i => this.wire[i] || this.zone[i] || this.st[i];
     this.mwMade = 0; this.mwWanted = 0; this.dark = 0;
     for (let i = 0; i < NN; i++) this.mwWanted += this.uses(i);
     const plants = new Map(), under = new Map();      // under: the mountain buildings that shafts in the rock join to each tile near them
     this.structs.forEach((s, k) => { if (s && STRUCTS[s.type].cliff) this.around(s, i => { if (this.st[i] !== k + 1) under.has(i) ? under.get(i).push(at(s.x, s.y)) : under.set(i, [at(s.x, s.y)]); }); });
-    this.structs.forEach((s, k) => { const mw = s && this.mwOf(s.type); if (mw) { plants.set(k + 1, mw); this.mwMade += mw; } });
+    this.structs.forEach((s, k) => { const mw = s && !this.apart(s) && this.mwOf(s.type); if (mw) { plants.set(k + 1, mw); this.mwMade += mw; } });
     for (const s of this.structs) {
       if (!s || !STRUCTS[s.type].mw || seen[at(s.x, s.y)]) continue;
       const grid = [], found = new Set(); let first = at(s.x, s.y);
@@ -432,7 +434,7 @@ class City {
     this.structs.forEach((s) => {
       if (!s) return; const S = STRUCTS[s.type]; let ok = true;
       for (let y = 0; y < S.size; y++) for (let x = 0; x < S.size; x++) ok = ok && on[at(s.x + x, s.y + y)];
-      s.on = S.mw || !S.uses ? true : ok;
+      s.on = (S.mw || !S.uses ? true : ok) && !this.apart(s);
     });
     for (let i = 0; i < NN; i++) if (this.lvl[i] && !on[i]) this.dark++;
   }
@@ -713,6 +715,8 @@ class City {
     if (!this.hasPort()) return [{ id: 'port', w: 100, text: SAY.advice.port }];
     if (!zoned) add('zone', 90, SAY.advice.zone);
     if (POWER && !plants) add('plant', 89, SAY.advice.plant);
+    const apart = JOINED && this.structs.find(s => s && this.apart(s));
+    if (apart) add('apart', 88, SAY.advice.shut(STRUCTS[apart.type].name.toLowerCase(), true, reachOf(apart.type)), at(apart.x, apart.y));
     if (noRoad > zoned * .15) add('road', 80, SAY.advice.road, first(i => this.zone[i] && this.access[i] < 0));
     if (this.mwWanted > this.mwMade && plants) add('mw', 78, SAY.advice.mw);
     else if (plants && noPower > zoned * .1) add('wire', 76, SAY.advice.wire, first(i => this.zone[i] && this.access[i] >= 0 && !this.powered[i]));
@@ -737,9 +741,9 @@ class City {
       if (this.mean.crime > 30) add('crime', 30 + this.mean.crime * .5, SAY.advice.crime);
       if (this.jamMean > 45) { let top = 0, most = 0; for (let i = 0; i < NN; i++) if (this.road[i] && this.riders[i] / this.road[i] > most) { most = this.riders[i] / this.road[i]; top = i; } add('jam', 20 + this.jamMean * .5, SAY.advice.jam, top); }
       if (this.mean.value < 30 && this.pop > 800) add('value', 35, SAY.advice.value(WORLDS[this.world].words.near));
-      const shut = this.structs.find(s => s && (STRUCTS[s.type].fun || STRUCTS[s.type].teach || STRUCTS[s.type].heal) && (!s.on || s.road < 0));
+      const shut = this.structs.find(s => s && (STRUCTS[s.type].fun || STRUCTS[s.type].teach || STRUCTS[s.type].heal) && (!s.on || s.road < 0) && !this.apart(s));
       if (shut) add('shut', 41, SAY.advice.shut(STRUCTS[shut.type].name.toLowerCase(), shut.on, reachOf(shut.type)), at(shut.x, shut.y));
-      const lone = this.structs.find(s => s && (STRUCTS[s.type].homes || STRUCTS[s.type].jobs) && (!s.on || s.road < 0));
+      const lone = this.structs.find(s => s && (STRUCTS[s.type].homes || STRUCTS[s.type].jobs) && (!s.on || s.road < 0) && !this.apart(s));
       if (lone) add('arcology', 57, SAY.advice.empty(STRUCTS[lone.type].name.toLowerCase(), lone.on, reachOf(lone.type)), at(lone.x, lone.y));
       if (this.pop > 1200 && this.joy < .35) add('fun', 34, SAY.advice.fun);
       if (this.pop > CIVIC.from && this.taught < .5) add('school', 33, SAY.advice.school(Math.round(this.taught * 100)));
@@ -776,7 +780,7 @@ class City {
   }
 }
 
-const Sim = { GAME, RULES, POWER, HEAT, City, N, NN, STRUCTS, WORLDS, PRICE, DOUBLE, TRACK, HEAT_REACH, LOAN, RANKS, REWARDS, ARCOLOGY_TAX, HOLDS, VALUE_NEEDED, HAB, COM, IND, PLAIN, LAKE, CRAG, RIDGE, MOUNTAINS, TUNNEL, reachOf, cut, at, inside, SIDES, pick, mix, edge, FUN_FROM, TICKET, CIVIC, DESIGNS, TICKS_PER_MONTH, clamp, pack, unpack };
+const Sim = { GAME, RULES, POWER, HEAT, JOINED, City, N, NN, STRUCTS, WORLDS, PRICE, DOUBLE, TRACK, HEAT_REACH, LOAN, RANKS, REWARDS, ARCOLOGY_TAX, HOLDS, VALUE_NEEDED, HAB, COM, IND, PLAIN, LAKE, CRAG, RIDGE, MOUNTAINS, TUNNEL, reachOf, cut, at, inside, SIDES, pick, mix, edge, FUN_FROM, TICKET, CIVIC, DESIGNS, TICKS_PER_MONTH, clamp, pack, unpack };
 return Sim;
 }
 (root.Engine ||= {}).sim = sim;
