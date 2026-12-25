@@ -427,7 +427,7 @@ class City {
         if (under.has(i)) for (const j of under.get(i)) if (!seen[j]) { seen[j] = 1; grid.push(j); }
       }
       let mw = 0; for (const k of found) mw += plants.get(k);
-      for (const i of grid) { const u = this.uses(i); if (u <= mw) { mw -= u; on[i] = 1; } }
+      for (const i of grid) { const u = this.uses(i); if (found.size && u <= mw) { mw -= u; on[i] = 1; } }
     }
     // a building runs only if all of it has power
     for (let i = 0; i < NN; i++) if (this.anc[i] === i + 1) { const b = this.block(i); if (b.some(j => !on[j])) b.forEach(j => on[j] = 0); }
