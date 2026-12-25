@@ -28,12 +28,16 @@ function settings(env = process.env) {
 const version = (() => { try { return fs.readFileSync(path.join(__dirname, '..', 'version.txt'), 'utf8').trim(); } catch { return null; } })();
 
 /* ---- the game's own files, read once at start ---- */
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/manifest+json; charset=utf-8', '.png': 'image/png' };
+const APP = 'js/app';      // a game with a manifest.json and icons in this folder can be put on a phone's home screen as an app
 function gameFiles(root) {
-  const out = new Map(), names = ['index.html', 'style.css', ...['js', 'js/engine'].flatMap(d => fs.readdirSync(path.join(root, d)).filter(f => f.endsWith('.js')).map(f => d + '/' + f))];
+  const list = (d, ends) => fs.readdirSync(path.join(root, d)).filter(f => ends.test(f)).map(f => d + '/' + f), app = fs.existsSync(path.join(root, APP, 'manifest.json'));
+  const out = new Map(), names = ['index.html', 'style.css', ...['js', 'js/engine'].flatMap(d => list(d, /\.js$/)), ...(app ? list(APP, /\.png$|^manifest\.json$/) : [])];
+  const head = '<meta charset="utf-8">\n<meta name="city-server" content="1">'      // tells the game that accounts exist here
+    + (app ? `\n<link rel="manifest" href="${APP}/manifest.json">\n<link rel="icon" href="${APP}/icon-192.png">\n<link rel="apple-touch-icon" href="${APP}/icon-180.png">\n<meta name="theme-color" content="${JSON.parse(fs.readFileSync(path.join(root, APP, 'manifest.json'), 'utf8')).theme_color}">` : '');
   for (const f of names) {
     let b = fs.readFileSync(path.join(root, f));
-    if (f === 'index.html') b = Buffer.from(b.toString().replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="city-server" content="1">'));      // tells the game that accounts exist here
+    if (f === 'index.html') b = Buffer.from(b.toString().replace('<meta charset="utf-8">', head));
     out.set('/' + f, { type: TYPES[path.extname(f)], plain: b, gz: zlib.gzipSync(b, { level: 9 }), tag: `"${createHash('sha256').update(b).digest('hex').slice(0, 20)}"` });
   }
   out.set('/', out.get('/index.html')); return out;
@@ -65,8 +69,8 @@ function create(cfg, deps = {}) {
   const ask = deps.fetch || fetch, warn = deps.warn || console.error;
   let mailer = deps.mailer;
   if (cfg.smtp && !mailer) mailer = makeMailer(cfg.smtp);
-  const NAME = (cfg.secure ? '__Host-' : '') + 'city', HOP = (cfg.secure ? '__Host-' : '') + 'hop';
-  const limits = { any: new Limit(240, 1), save: new Limit(40, 1), sign: new Limit(20, 15), mailIp: new Limit(8, 60), mailTo: new Limit(4, 60), mailDay: new Limit(cfg.mailsPerDay, 1440) };
+  const NAME = (cfg.secure ? '__Host-' : '') + 'city', HOP = (cfg.secure ? '__Host-' : '') + 'hop', MAIL = (cfg.secure ? '__Host-' : '') + 'mail';
+  const limits = { any: new Limit(240, 1), save: new Limit(40, 1), sign: new Limit(20, 15), mailIp: new Limit(8, 60), mailTo: new Limit(4, 60), code: new Limit(20, 1440), mailDay: new Limit(cfg.mailsPerDay, 1440) };
   const chores = setInterval(() => { store.tidy(); Object.values(limits).forEach(l => l.sweep()); }, 6e5); chores.unref();
 
   // the address this visitor used: one of ours, as Apache reports it, or else the main one. A visitor cannot make up another.
@@ -134,15 +138,25 @@ function create(cfg, deps = {}) {
   }
 
   /* ---- signing in by email ---- */
-  async function sendLink(req) {
+  /* The email holds a link and a code. The link opens in the phone's browser, which an app on the home screen shares no sign-in with,
+     so there the code is typed instead. It only works in the browser or app that asked for it, which the cookie proves. */
+  async function sendLink(req, res) {
     if (!mailer) throw new Refuse(404, 'Email sign-in is not set up.');
     const email = emailOf((await body(req)).email); if (!email) throw new Refuse(400, 'That email address does not look right.');
     if (!limits.mailIp.ok(visitor(req)) || !limits.mailTo.ok(email) || !limits.mailDay.ok('all')) throw many();
-    // the token sits after a #, so it never reaches any server log
-    const link = `${site(req)}/#link=${store.makeLink(email)}`;
-    try { await mailer.sendMail({ from: cfg.smtp.from, to: { address: email, name: '' }, subject: `Your ${GAME.name} sign-in link`, text: `Open this link to sign in to ${GAME.name}:\n\n${link}\n\nIt works once, within ${LINK_MINUTES} minutes. If you did not ask for it, you can ignore this email.\n` }); }
+    const made = store.makeLink(email), link = `${site(req)}/#link=${made.link}`;      // the token sits after a #, so it never reaches any server log
+    try { await mailer.sendMail({ from: cfg.smtp.from, to: { address: email, name: '' }, subject: `${made.code} is your ${GAME.name} sign-in code`, text: `Your ${GAME.name} sign-in code is ${made.code}\n\nType it into the game where you asked for it. Never give it to anyone else.\n\nOr open this link to sign in to the game in your browser:\n\n${link}\n\nOnly one of them can be used, once, within ${LINK_MINUTES} minutes. If you did not ask for this, you can ignore this email.\n` }); }
     catch (e) { warn('Mail failed:', e.message); throw new Refuse(502, 'The email could not be sent. Try again later.'); }
-    return { sent: true };
+    res.setHeader('Set-Cookie', cookie(MAIL, made.ticket, LINK_MINUTES * 60)); return { sent: true, minutes: LINK_MINUTES };
+  }
+  async function useCode(req, res) {
+    if (!limits.sign.ok(visitor(req))) throw many();
+    const code = String((await body(req)).code ?? '').replace(/\D/g, ''), ticket = readCookie(req, MAIL), email = ticket && store.codeFor(ticket);
+    if (!email) throw new Refuse(410, 'That code has expired or was already used. Ask for a new one.', { gone: true });
+    if (!limits.code.ok(email)) throw new Refuse(429, 'Too many codes were tried for this address today. Use the link in the email instead.');
+    if (!store.useCode(ticket, code)) throw store.codeFor(ticket) ? new Refuse(422, 'That code is not right. Check the newest email.') : new Refuse(410, 'That was too many wrong codes. Ask for a new one.', { gone: true });
+    const u = store.user(email); if (!u) throw new Refuse(403, 'New accounts are closed for now.');
+    res.setHeader('Set-Cookie', [signIn(u.id), cookie(MAIL, '', 0)]); return { email };
   }
   /* Opening a link only shows whose it is. Signing in takes a press, so mail scanners that open links do not use it up. */
   async function useLink(req, res) {
@@ -161,8 +175,9 @@ function create(cfg, deps = {}) {
     if (m !== 'GET' && req.headers.origin !== site(req)) throw new Refuse(403, 'That request came from another site.');      // stops other sites acting as the player
     const key = readCookie(req, NAME), me = key && store.session(key);
     if (me?.fresh) res.setHeader('Set-Cookie', cookie(NAME, key, SESSION_DAYS * 86400));
-    if (p === '/api/me' && m === 'GET') return { google: !!cfg.google, email: !!mailer, limits: LIMITS, me: me ? { id: me.id, email: me.email } : null, cities: me ? store.cities(me.id) : [] };
-    if (p === '/api/link' && m === 'POST') return sendLink(req);
+    if (p === '/api/me' && m === 'GET') return { google: !!cfg.google, email: !!mailer, version, limits: LIMITS, me: me ? { id: me.id, email: me.email } : null, cities: me ? store.cities(me.id) : [] };
+    if (p === '/api/link' && m === 'POST') return sendLink(req, res);
+    if (p === '/api/code' && m === 'POST') return useCode(req, res);
     if (p === '/api/link/use' && m === 'POST') return useLink(req, res);
     if (p === '/api/sign-out' && m === 'POST') { if (key) store.closeSession(key); res.setHeader('Set-Cookie', cookie(NAME, '', 0)); return {}; }
     if (!me) throw new Refuse(401, 'Sign in first.');
@@ -198,7 +213,7 @@ function create(cfg, deps = {}) {
     throw new Refuse(405, 'Nothing here.');
   }
 
-  const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+  const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
   const server = http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('Content-Security-Policy', CSP);
     const json = (status, o) => {

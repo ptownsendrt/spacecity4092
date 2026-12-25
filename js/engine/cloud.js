@@ -1,7 +1,7 @@
 /* Accounts and online saves, for the city engine. When the game is opened without its own server, all of this stays off and
    the city is kept in the browser alone. The browser always holds the latest copy too, so a lost connection loses nothing. */
 {
-const { id: GAME } = Sim.GAME, GUEST = GAME + '.city', MINE = GAME + '.mine', SIGNED = GAME + '.signed', GAP = 45e3;
+const { id: GAME } = Sim.GAME, GUEST = GAME + '.city', MINE = GAME + '.mine', SIGNED = GAME + '.signed', ASKED = GAME + '.asked', AGAIN = GAME + '.again', GAP = 45e3;
 const box = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } } };
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), num = n => Math.round(n).toLocaleString('en-US');
 const NOTES = { failed: 'Google sign-in did not work. Please try again.', cancelled: 'Sign-in was cancelled.', unverified: 'Google has not confirmed that email address yet.', full: 'New accounts are closed for now.' };
@@ -22,6 +22,8 @@ const Cloud = window.Cloud = {
   cur: null,      // the city being played: { id, rev, save, dirty, sent }. id is null until the server has it
   local: null,    // when this browser last took a copy, or false when it refused
   attach(u) { ui = u; },
+  /* the address a code was sent to, while that code still works. Kept in the browser, because a phone may close the game while the player reads the email */
+  asked() { const a = box.get(ASKED); return a && a.until > Date.now() ? a.email : null; },
   store() { const ok = box.set(MINE, { ...this.cur, user: this.uid, busy: undefined }); this.local = ok && Date.now(); return ok; },
   guest(save) { this.local = box.set(GUEST, save) && Date.now(); },
 
@@ -30,12 +32,25 @@ const Cloud = window.Cloud = {
     if (!this.on) return;
     const hash = location.hash; if (hash) history.replaceState(null, '', location.pathname);
     for (let k = 0; ; k++) { try { await this.refresh(); break; } catch { if (k === 2) { this.on = false; this.lost = true; return; } await new Promise(r => setTimeout(r, 1500)); } }
-    if (/^#sign-in=/.test(hash)) this.say = NOTES[hash.slice(9)] || NOTES.failed;
+    if (/^#sign-in=/.test(hash)) { this.say = NOTES[hash.slice(9)] || NOTES.failed; box.set(ASKED, null); }
     if (/^#link=/.test(hash)) this.link = hash.slice(6);
     const mine = box.get(MINE); if (!this.me && mine?.dirty && mine.save) this.say ||= `Sign in to carry on with ${mine.save.name}.`;
+    if (this.me) box.set(ASKED, null);
     if (this.me && !this.link) await this.resume();
   },
-  async refresh() { const o = await call('GET', 'me'); Object.assign(this, { me: o.me, cities: o.cities, limits: o.limits, google: o.google, email: o.email }); if (o.me) this.uid = o.me.id; },
+  /* An app on a phone sleeps instead of closing. When it wakes, a newer version of the game is loaded, and a city that was played
+     further on another device is fetched, as long as nothing here is waiting to be sent. */
+  async wake() {
+    if (!this.on || this.closing) return; const c = this.cur, was = this.version, at = c?.rev, whole = !c || !c.dirty && !c.busy && !c.clash;
+    try { await Promise.race([this.refresh(), new Promise((_, no) => setTimeout(no, 6000))]); } catch { return; }
+    if (c && !this.me) { c.dirty = true; note = 'You have been signed out. Sign in again to keep saving online.'; return; }
+    if (this.version !== was) { ui.keep(); await this.flush(); this.closing = true; try { sessionStorage.setItem(AGAIN, 1); } catch {} location.reload(); return; }
+    const there = c?.id && this.cities.find(x => x.id === c.id);
+    if (whole && this.cur === c && !c?.dirty && there && there.rev > at) { ui.play(await this.fetch(c.id)); return `${there.name} was played on another device, so this is the latest copy.`; }
+  },
+  /* true once, after the game reloaded itself for a newer version */
+  again() { try { const a = sessionStorage.getItem(AGAIN); sessionStorage.removeItem(AGAIN); return !!a; } catch { return false; } },
+  async refresh() { const o = await call('GET', 'me'); this.version = o.version; Object.assign(this, { me: o.me, cities: o.cities, limits: o.limits, google: o.google, email: o.email }); if (o.me) this.uid = o.me.id; },
   /* finds the city to carry on with: one still waiting to be sent from this browser, or the newest online */
   async resume() {
     const guest = box.get(GUEST), mine = box.get(MINE);
@@ -98,7 +113,9 @@ const Cloud = window.Cloud = {
   },
   signIn() {
     const g = this.google ? '<a class="btn on" href="/auth/google">Sign in with Google</a>' : '';
-    const e = this.email ? '<form class="row" id="mail"><label for="addr">Email address<input type="email" id="addr" autocomplete="email" required></label><button>Email me a link</button></form>' : '';
+    const to = this.email && this.asked();
+    if (to) return `<p>We sent an email to ${esc(to)}. Type the 6 digits from it here, or open its link to sign in in your browser.</p><form class="row" id="code"><label for="digits">Sign-in code<input type="text" id="digits" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required></label><button class="on">Sign in</button></form><p id="said" role="status"></p><div class="row"><button id="other">Send a new code, or sign in another way</button></div>`;
+    const e = this.email ? '<form class="row" id="mail"><label for="addr">Email address<input type="email" id="addr" autocomplete="email" required></label><button>Email me a code</button></form>' : '';
     return `<p>Sign in to keep your cities online, make save points, and play from any device. ${g || e ? '' : 'Sign-in is not set up on this server yet.'}</p><div class="row">${g}</div>${g && e ? '<h3>Or use your email</h3>' : ''}${e}<p id="said" role="status"></p>`;
   },
   html() {
@@ -120,7 +137,11 @@ const Cloud = window.Cloud = {
     const sure = (b, ask, work) => { b.onclick = () => { if (b.dataset.sure) act(b, work); else { const was = b.textContent; b.dataset.sure = 1; b.textContent = ask; b.classList.add('warn'); setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.sure; b.textContent = was; b.classList.remove('warn'); } }, 5000); } }; };
     const settle = async () => { if (!await this.flush()) throw new Error('This city is not saved online yet, so it stays open. ' + (note || 'Try again.')); };
     const mail = $('#mail'), form = $('#mark');
-    if (mail) mail.onsubmit = e => { e.preventDefault(); act(mail.querySelector('button'), async () => { await call('POST', 'link', { email: $('#addr').value }); said('Check your email for a sign-in link. It works for 15 minutes.'); }); };
+    if (mail) mail.onsubmit = e => { e.preventDefault(); act(mail.querySelector('button'), async () => { const email = $('#addr').value.trim(), o = await call('POST', 'link', { email }); box.set(ASKED, { email, until: Date.now() + o.minutes * 6e4 }); await ui.saves(`Check your email. The code works for ${o.minutes} minutes.`); }); };
+    const code = $('#code'); if (code) {
+      code.onsubmit = e => { e.preventDefault(); act(code.querySelector('button'), async () => { try { await call('POST', 'code', { code: $('#digits').value }); } catch (x) { if (x.gone) box.set(ASKED, null); throw x; } box.set(ASKED, null); box.set(SIGNED, Date.now()); location.reload(); }); };
+      $('#other').onclick = () => { box.set(ASKED, null); ui.saves(); };
+    }
     if (form) form.onsubmit = e => { e.preventDefault(); act(form.querySelector('button'), async () => { const label = $('#label').value; ui.keep(); await settle(); await call('POST', `cities/${this.cur.id}/points`, { label, save: this.cur.save }); await this.refresh(); ui.saves('Save point made.'); }); };
     root.querySelectorAll('[data-go]').forEach(b => { const [kind, id] = b.dataset.go.split('-');
       if (kind === 'cities') b.onclick = () => act(b, async () => { await settle(); ui.play(await this.fetch(+id)); });
@@ -135,7 +156,7 @@ const Cloud = window.Cloud = {
     const p = root.querySelector('#who'), yes = root.querySelector('#yes');
     root.querySelector('#no').onclick = () => { this.link = null; cancel(); };
     try { p.textContent = `Sign in as ${(await call('POST', 'link/use', { token: this.link })).email}?`; yes.disabled = false; } catch (e) { p.textContent = e.message; }
-    yes.onclick = async () => { yes.disabled = true; try { await call('POST', 'link/use', { token: this.link, go: true }); box.set(SIGNED, Date.now()); location.reload(); } catch (e) { p.textContent = e.message; } };
+    yes.onclick = async () => { yes.disabled = true; try { await call('POST', 'link/use', { token: this.link, go: true }); box.set(ASKED, null); box.set(SIGNED, Date.now()); location.reload(); } catch (e) { p.textContent = e.message; } };
   },
   async takeTheirs() { ui.play(await this.fetch(this.cur.id)); },
   async takeOurs() { const c = this.cur; c.rev = c.clash.rev; c.clash = null; c.dirty = true; return this.flush(); },

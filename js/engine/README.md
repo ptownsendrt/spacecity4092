@@ -29,6 +29,11 @@ Every field is commented in Spacecity's `js/rules.js`. What matters most for a n
 - `SAY` holds messages by the engine's own ids. An id such as `ships` says what happened (too few arrivals), not which words to use.
 - Zones are always homes, shops and industry (1, 2, 3). `road`, `double`, `wire` and `pipe` are the engine's names for the things that are laid in lines.
 
+## As an app on a phone
+
+A game with `js/app/manifest.json` can be put on a phone's home screen. The folder also needs `icon-180.png` for iPhone, `icon-192.png`, and the icons the
+manifest names. The server hands them out and links them from the page. A game without the folder works as before. `index.html` needs `viewport-fit=cover`.
+
 ## Pictures
 
 - `Art.kit`: `small` (levels 1 to 3), `large` (levels 4 and 5, two tiles wide) and `tech` (improved industry) as lists of painters, `structs` as `[headroom, painter]`, and `HEAD`. The number of designs must match `DESIGNS` in the rules.

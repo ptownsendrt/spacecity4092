@@ -4,7 +4,11 @@
 :root[data-world=europa]{--deep:#0f2438;--panel:#17334d;--lift:#264d6e;--hover:#336389;--line:#4a7596;--ink:#eef8ff;--soft:#a9cbe2;--haze:#8fd8f5}
 [hidden]{display:none!important}
 html,body{height:100%}
-body{margin:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:var(--deep);color:var(--ink);font:500 16px/1.4 "Saira Semi Condensed","Arial Narrow",system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow:hidden}
+html{background:var(--panel)}
+body{margin:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:var(--deep);color:var(--ink);font:500 16px/1.4 "Saira Semi Condensed","Arial Narrow",system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow:hidden;overscroll-behavior:none;padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+/* fingers: a long press must not select words or open the browser's own menu */
+header,main,footer{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#card,input{-webkit-user-select:text;user-select:text}#card button{-webkit-user-select:none;user-select:none}
 h1,h2,p,dl,dd{margin:0}
 button,select,input{font:inherit;color:inherit}
 button{background:var(--lift);border:0;border-radius:4px;min-height:44px;padding:6px 14px;cursor:pointer}
@@ -13,7 +17,7 @@ button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:3px solid var(--go);outline-offset:-3px}
 .on,.on:hover{background:var(--haze);color:var(--deep)}
 
-header{display:flex;align-items:center;gap:10px 26px;padding:8px 14px;background:var(--panel)}
+header{display:flex;align-items:center;gap:10px 26px;padding:calc(8px + env(safe-area-inset-top)) 14px 8px;background:var(--panel)}
 h1{font-size:23px;font-weight:700;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
 header dl{display:flex;gap:26px;flex:1}
 dt{font-size:13px;color:var(--soft);line-height:1.1}
@@ -54,7 +58,7 @@ h2{font-size:16px;font-weight:600;margin:16px 0 6px}
 #acts button{padding:4px}
 #acts .full{grid-column:1/-1}
 
-footer{background:var(--deep);display:flex;align-items:center}
+footer{background:var(--deep);display:flex;align-items:center;padding-bottom:max(0px,env(safe-area-inset-bottom) - 10px)}
 #saved{flex:none;background:none;border-radius:0;padding:4px 14px;text-align:right;line-height:1.2;font-size:14px}
 #saved b{display:block;font-weight:600}#saved span{color:var(--soft)}
 #saved.bad b{color:var(--bad)}
@@ -119,7 +123,7 @@ ul{margin:4px 0;padding-left:18px}
 }
 @media(max-width:640px){
  body{font-size:15px}
- header{flex-wrap:wrap;padding:6px 10px;gap:4px 12px}
+ header{flex-wrap:wrap;padding:calc(6px + env(safe-area-inset-top)) 10px 6px;gap:4px 12px}
  h1{font-size:18px;flex:1 1 80px}
  header dl{order:3;flex:1 0 100%;justify-content:space-between}
  dd{font-size:17px}
@@ -138,4 +142,12 @@ ul{margin:4px 0;padding-left:18px}
  .worlds canvas{object-fit:cover}
  .worlds span{padding-bottom:8px}
  .ports b{padding-top:8px}.ports .cost{padding-bottom:8px}
+}
+/* as an app, only the map zooms, and the panels do not */
+@media(display-mode:standalone){body{touch-action:pan-x pan-y}}
+/* a phone on its side */
+@media(max-height:480px) and (min-width:641px){
+ #tools{width:104px;grid-template-columns:minmax(0,1fr)}
+ header{padding-bottom:4px;padding-top:calc(4px + env(safe-area-inset-top))}
+ #news{padding:2px 14px;font-size:15px}#saved{padding:2px 14px}
 }
