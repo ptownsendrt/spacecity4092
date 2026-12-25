@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs or updates Spacecity 4092 on AlmaLinux. Run as root from the unpacked folder: bash deploy/install.sh
+# Installs or updates Spacecity 4096 on AlmaLinux. Run as root from the unpacked folder: bash deploy/install.sh
 # It adds one user (spacecity), /opt/spacecity, /var/lib/spacecity, /etc/spacecity.env and three systemd units.
 # It does not touch your web server, firewall, other services, or any Node.js you already have. If port 4092 is taken, it picks the next free one.
 set -euo pipefail
@@ -50,5 +50,5 @@ if command -v restorecon >/dev/null; then restorecon -R /opt/spacecity /etc/spac
 systemctl daemon-reload
 
 systemctl enable --now spacecity-backup.timer; systemctl enable spacecity; systemctl restart spacecity
-for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 1; if curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then echo "Spacecity 4092 is running on port $PORT."; exit 0; fi; done
+for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 1; if curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then echo "Spacecity 4096 is running on port $PORT."; exit 0; fi; done
 echo "It did not start. Look at: journalctl -u spacecity -n 50" >&2; exit 1

@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 const { rng, HW, HH } = Art, { N } = Sim, M = N + 1, mix = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-const noise = Art.bumps = Art.noise(rng(Sim.GAME.year)), LIGHT = [-.42, .56, .71];
+const noise = Art.bumps = Art.noise(rng(Sim.GAME.bumps ?? Sim.GAME.year)), LIGHT = [-.42, .56, .71];
 
 const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
 /* the height of the rock at any spot; it meets the flat ground at 0 and the cut rock under a building without a step */

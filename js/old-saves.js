@@ -1,4 +1,4 @@
-/* Spacecity 4092: opens cities saved by older versions of the game. The engine calls Rules.openOld() for any save older than
+/* Spacecity 4096: opens cities saved by older versions of the game. The engine calls Rules.openOld() for any save older than
    SAVE_VERSION, and gets back one of this version. Keep everything here: a player may come back to a city from any version. */
 (function (root) {
 'use strict';

@@ -1,4 +1,4 @@
-/* Spacecity 4092: how each world looks. Titan's own ground and sky are in titan.js; the Moon and Europa are painted here,
+/* Spacecity 4096: how each world looks. Titan's own ground and sky are in titan.js; the Moon and Europa are painted here,
    along with the solar farm and the fission plant that stand on them. The rules for each world are in rules.js, under WORLDS. */
 (function () {
 'use strict';

@@ -1,4 +1,4 @@
-/* Spacecity 4092: every building, spaceport, road and ship, painted with the kit in engine/draw.js.
+/* Spacecity 4096: every building, spaceport, road and ship, painted with the kit in engine/draw.js.
    Coordinates are in tiles across the footprint, heights in pixels. Paint back to front. */
 (function () {
 'use strict';

@@ -1,4 +1,4 @@
-/* Spacecity 4092: schools, hospitals, and the high-tech works that take over from ordinary industry as people learn.
+/* Spacecity 4096: schools, hospitals, and the high-tech works that take over from ordinary industry as people learn.
    Coordinates are in tiles across the footprint and heights in pixels, as in buildings.js. Paint back to front. */
 (function () {
 'use strict';

@@ -1,5 +1,5 @@
 [Unit]
-Description=Spacecity 4092 game server
+Description=Spacecity 4096 game server
 After=network-online.target
 Wants=network-online.target
 

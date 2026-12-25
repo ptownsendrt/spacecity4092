@@ -1,5 +1,5 @@
 [Unit]
-Description=Put the newest live version of Spacecity 4092 on this server
+Description=Put the newest live version of Spacecity 4096 on this server
 After=network-online.target
 Wants=network-online.target
 

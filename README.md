@@ -1,4 +1,6 @@
-# Spacecity 4092
+# Spacecity 4096
+
+The game was first called Spacecity 4092. The repository, the save names, the port and the package keep that number on purpose: browsers and the server find things by it.
 
 Open `index.html` in a browser. There is no build step and nothing to install.
 

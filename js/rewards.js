@@ -1,4 +1,4 @@
-/* Spacecity 4092: the rewards a city earns as it grows. Coordinates are in tiles across the footprint and heights in
+/* Spacecity 4096: the rewards a city earns as it grows. Coordinates are in tiles across the footprint and heights in
    pixels, as in buildings.js. Paint back to front. The cable of the space elevator is drawn in view.js. */
 (function () {
 'use strict';

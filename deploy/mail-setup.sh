@@ -26,7 +26,7 @@ if command -v restorecon >/dev/null; then restorecon "$KEY"; fi
 
 put() { if grep -q "^$1=" "$ENV"; then sed -i "s#^$1=.*#$1=$2#" "$ENV"; else echo "$1=$2" >> "$ENV"; fi; }
 put SMTP_URL 'smtp://127.0.0.1:25?ignoreTLS=true'
-put MAIL_FROM "\"Spacecity 4092 <signin@$HOST>\""
+put MAIL_FROM "\"Spacecity 4096 <signin@$HOST>\""
 put DKIM_KEY_FILE "$KEY"
 systemctl restart spacecity
 
