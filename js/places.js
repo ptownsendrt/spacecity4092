@@ -1,4 +1,4 @@
-/* Spacecity 4092: parks and places to have fun. Coordinates are in tiles across the footprint and heights in pixels,
+/* Spacecity 4096: parks and places to have fun. Coordinates are in tiles across the footprint and heights in pixels,
    as in buildings.js. Paint back to front. */
 (function () {
 'use strict';

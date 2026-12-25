@@ -1,4 +1,4 @@
-/* Spacecity 4092: more building families, added to the sets in buildings.js. Each family is one kind of
+/* Spacecity 4096: more building families, added to the sets in buildings.js. Each family is one kind of
    architecture that grows with its level, so a district mixes many kinds of building at any size.
    Small families get h, the target height, and L, the level from 1 to 3. Large ones cover 2x2 tiles; L is 1 or 2. */
 (function () {

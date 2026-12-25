@@ -1,4 +1,4 @@
-/* Spacecity 4092: colour schemes. Buildings and ships are drawn in plain colours; each scheme swaps those for a
+/* Spacecity 4096: colour schemes. Buildings and ships are drawn in plain colours; each scheme swaps those for a
    bright toy-box set of white or grey, one strong colour, a dark trim, an accent and tinted glass. */
 (function () {
 'use strict';

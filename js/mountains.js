@@ -1,4 +1,4 @@
-/* Spacecity 4092: the mountains, and the buildings that cling to them. How high the land is comes from City.relief() in engine/sim.js.
+/* Spacecity 4096: the mountains, and the buildings that cling to them. How high the land is comes from City.relief() in engine/sim.js.
    In the buildings, D(s, a) is a spot s tiles in from the front corner and a tiles to the right of it, and heights are above the
    front corner. The rock behind is the mountain itself, cut to fit by the cliff entry in STRUCTS in rules.js. Paint back to front. */
 (function () {

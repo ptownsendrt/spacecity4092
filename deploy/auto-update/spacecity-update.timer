@@ -1,5 +1,5 @@
 [Unit]
-Description=Look for a new live version of Spacecity 4092 every minute
+Description=Look for a new live version of Spacecity 4096 every minute
 
 [Timer]
 OnBootSec=1min

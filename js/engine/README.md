@@ -21,7 +21,7 @@ Spacecity's own `js/rules.js`, `js/words.js` and `js/effects.js` are complete ex
 
 Every field is commented in Spacecity's `js/rules.js`. What matters most for a new game:
 
-- `GAME`: `id` starts the name of every save in a player's browser, so two games need different ones and it can never change. `short` names the database, `port` is where the server listens.
+- `GAME`: `id` starts the name of every save in a player's browser, so two games need different ones and it can never change. `short` names the database, `port` is where the server listens. `year` is the first year on the clock. `bumps`, if given, is the number the rock pattern of the mountains comes from; without it that is `year`.
 - `POWER: false` or `HEAT: false` leaves that system out: every plot counts as having it, and its tools and panels can be left out too.
 - `STRUCTS`: a building does its job by its fields, not by its name. `group: 'port'` brings people in, `mw` makes power, `heat` makes heat, `covers` with `reach` gives `security` or `rescue`, `teach` and `heal` serve residents, `fun` entertains, `green` lifts land value, `homes` and `jobs` hold people, `rank` makes it a reward, `cliff` puts it on a slope. A group the engine does not know is only paid for, on the `other` line of the budget.
 - `WORLDS`: at least one. With only one, the game skips that choice.

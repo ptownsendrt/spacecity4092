@@ -1,8 +1,8 @@
-/* Spacecity 4092: the rules of this game as plain numbers and words. The engine in js/engine/ does the working out and knows nothing
+/* Spacecity 4096: the rules of this game as plain numbers and words. The engine in js/engine/ does the working out and knows nothing
    about space. js/engine/README.md lists what a set of rules has to contain. Only data and words here, no drawing and no page code. */
 (function (root) {
 'use strict';
-const GAME = { id: 'spacecity4092', short: 'spacecity', name: 'Spacecity 4092', city: 'New Meridian', year: 4092, port: 4092 };      // id is part of every browser's saved city, so it must never change. short names the database, port is where the server listens unless told otherwise
+const GAME = { id: 'spacecity4092', short: 'spacecity', name: 'Spacecity 4096', city: 'New Meridian', year: 4096, bumps: 4092, port: 4092 };      // id is part of every browser's saved city, so it must never change, and still has the game's first name, 4092. bumps shapes the mountains, so changing it changes how existing cities look. short names the database, port is where the server listens unless told otherwise
 const SIZE = 136, OLDER_MAPS = [64, 96];      // tiles along each side of the map, and the sizes it had before, whose cities now sit in the middle of a bigger one
 const SAVE_VERSION = 4;      // 1 is a 64 wide map, 2 a 96 wide one on Titan, 3 a 96 wide one on another world, 4 this size on any world. An older copy of the game refuses a newer save
 

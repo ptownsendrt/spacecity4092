@@ -1,4 +1,4 @@
-# Putting Spacecity 4092 on your AlmaLinux server
+# Putting Spacecity 4096 on your AlmaLinux server
 
 The game will work at two addresses, with the same accounts and cities: `spacecity.philtownsend.net` and `spacecity.completeawesomeness.com`.
 
@@ -34,7 +34,7 @@ cd spacecity
 bash deploy/install.sh
 ```
 
-It ends with "Spacecity 4092 is running on port" and the number. Visitors cannot reach it yet.
+It ends with "Spacecity 4096 is running on port" and the number. Visitors cannot reach it yet.
 
 ## 3. Connect Apache
 

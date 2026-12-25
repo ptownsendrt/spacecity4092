@@ -1,4 +1,4 @@
-/* Spacecity 4092: every word of the panels, and which tools, lists and map layers there are. The engine in js/engine/ui.js lays them out.
+/* Spacecity 4096: every word of the panels, and which tools, lists and map layers there are. The engine in js/engine/ui.js lays them out.
    Names, prices and what the rules say are in rules.js. */
 (function () {
 'use strict';

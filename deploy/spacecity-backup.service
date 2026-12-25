@@ -1,5 +1,5 @@
 [Unit]
-Description=Back up Spacecity 4092 saves
+Description=Back up Spacecity 4096 saves
 
 [Service]
 Type=oneshot

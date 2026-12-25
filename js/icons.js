@@ -1,4 +1,4 @@
-/* Spacecity 4092: pictures for the tools and lists that are not a building of their own. put(sprite, size, x, y) places a sprite by its foot. */
+/* Spacecity 4096: pictures for the tools and lists that are not a building of their own. put(sprite, size, x, y) places a sprite by its foot. */
 (function () {
 'use strict';
 const LISTS = { parks: ['grand', .62, 64, 78], fun: ['basketball', .56, 64, 78], rewards: ['statue', .52, 64, 78], civic: ['hospital', .52, 64, 78], cliff: ['gateway', .5, 64, 79] };

@@ -1,4 +1,4 @@
-/* Spacecity 4092: the covered monorail. Two beams run through a raised glass tube with bright collars at every joint.
+/* Spacecity 4096: the covered monorail. Two beams run through a raised glass tube with bright collars at every joint.
    A piece of line is painted in two layers so trains can be drawn between them: 'back' is the floor and beams,
    'front' is the glass on the near side. The city keeps rail under its old name, road. */
 (function () {

@@ -1,4 +1,4 @@
-/* Spacecity 4092: buildings inspired by toy-brick space bases and neon city displays, added to the sets in
+/* Spacecity 4096: buildings inspired by toy-brick space bases and neon city displays, added to the sets in
    buildings.js. Small families get h, the target height, and L, the level from 1 to 3; large ones cover 2x2 tiles. */
 (function () {
 'use strict';

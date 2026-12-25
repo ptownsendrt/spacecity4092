@@ -1,4 +1,4 @@
-/* Spacecity 4092: the fleet. Each ship is drawn side on, nose to the right, with (0,0) at its middle.
+/* Spacecity 4096: the fleet. Each ship is drawn side on, nose to the right, with (0,0) at its middle.
    kind says which port it uses; every type can also be seen just passing by. */
 (function () {
 'use strict';
