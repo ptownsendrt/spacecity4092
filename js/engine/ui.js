@@ -142,7 +142,7 @@ let flashT; function flash(text, tone = 'bad') { clearTimeout(flashT); $('news')
 /* ---- cards ---- */
 function shut() { open = null; $('card').hidden = true; view.pick = -1; }
 function put(kind, cls, html, fixed) { open = kind; const c = $('card'); c.hidden = false; c.className = cls; c.innerHTML = (fixed ? '' : '<button class="x" id="x" aria-label="Close">&times;</button>') + html; if (!fixed) $('x').onclick = shut; c.scrollTop = 0; }
-function card(k) { ({ budget, report: () => { put('report', 'mid', '<h2 id="cardh">City report</h2><div id="rep"></div>'); report(); }, help, start, saves, ...Object.fromEntries(Object.keys(MENUS).map(id => [id, () => menu(id)])), look: () => { put('look', 'plot', '<div class="who"><canvas id="face" aria-hidden="true"></canvas><div><h2 id="cardh"></h2><p id="state"></p><button id="lock"></button></div></div><div id="lk"></div>'); $('lock').onclick = () => lock(view.pick); look(); } })[k](); }
+function card(k) { ({ budget, report: () => { put('report', 'mid', '<h2 id="cardh">City report</h2><div id="rep"></div>'); report(); }, help, start, saves, ...Object.fromEntries(Object.keys(MENUS).map(id => [id, () => menu(id)])), look: () => { put('look', 'plot', '<div class="who"><canvas id="face" aria-hidden="true"></canvas><div><h2 id="cardh"></h2><p id="state"></p><button id="lock"></button>' + (W.card.also ? ' <button id="also"></button>' : '') + '</div></div><div id="lk"></div>'); $('lock').onclick = () => lock(view.pick); if ($('also')) $('also').onclick = () => { const said = W.card.press(city, view.pick); if (said) flash(said, 'good'); keep(); paint(); }; look(); } })[k](); }
 $('acts').onclick = e => { const k = e.target.dataset.open; if (k && started) { $('panel').classList.remove('open'); $('side').setAttribute('aria-expanded', false); if (k === 'start') confirmNew(); else card(k); } };
 
 /* a list of parks, venues or rewards, with a picture, size and price for each */
@@ -211,9 +211,10 @@ function look() {
   } else if (c.deck[i]) { name = W.card.deck; why = W.card.deckWhy; } else if (c.road[i]) { const two = c.road[i] > 1; name = (two ? W.card.double : W.card.road) + (c.terr[i] === 1 ? ' bridge' : ''); rows.push(['Crowding', grade(c.jam[i], ['Light', 'Moderate', 'Heavy', 'Jammed'])], ['Riders', num(c.riders[i])], ['Runs freely up to', num(35 * Sim.TRACK * c.road[i] * (.6 + .4 * c.fund.road / 100))]); if (c.jam[i] >= 35) why = two ? W.card.stillCrowded : W.card.crowded; if (c.toPort.dist[i] < 0) why = W.card.notJoined; }
   else { const w = WORLDS[c.world].words; name = c.terr[i] === 1 ? w.lake : c.terr[i] === 2 ? w.crag : c.terr[i] === Sim.RIDGE ? 'Mountain' : c.wire[i] ? W.card.wire : w.plain; if (c.terr[i] === Sim.RIDGE) why = W.card.steep; }
   if (c.terr[i] !== 1) rows.push(['Land value', `${grade(c.value[i], ['Very low', 'Low', 'Good', 'High'])}, ${Math.round(c.value[i])} of 100`], ...(z || s ? [['Value from parks', gain(c.parkLift[i])], ['Value from entertainment', gain(c.funLift[i])]] : []), ['Pollution', grade(c.dirt[i], ['Clean', 'Some', 'Dirty', 'Foul'])]); if (c.pop > 0 && z) rows.push(['Crime', grade(c.crime[i], ['Rare', 'Some', 'Common', 'Severe'])]);
+  const more = W.card.also && W.card.also(c, i) || {}, own = $('also'); if (more.rows) rows.push(...more.rows); if (more.why) why = more.why; if (own) { own.hidden = !more.button; if (more.button && own.textContent !== more.button) own.textContent = more.button; }
   const b = $('lock'), text = c.lock[i] ? 'Unlock, let it grow' : 'Lock at this size'; b.hidden = !c.lockable(i); if (b.textContent !== text) b.textContent = text;      // the button stays in place while the card is redrawn, so a press is never lost
   const table = rows => `<table>${rows.map(r => `<tr><td>${r[0]}<td>${r[1]}`).join('')}</table>`;
-  $('state').textContent = c.lock[i] ? 'Locked' : l ? 'Not locked' : s ? 'Never changes size' : ''; portrait($('face'), i);
+  $('state').textContent = more.state || (c.lock[i] ? 'Locked' : l ? 'Not locked' : s ? 'Never changes size' : ''); portrait($('face'), i);
   $('cardh').textContent = name; $('lk').innerHTML = (why ? `<p>${why}</p>` : '') + table(rows) + (z || s ? `<h3>Nearest</h3>${table(nearby(i))}<p class="soft">${W.card.serveAll}</p>` : '');
 }
 
@@ -282,11 +283,12 @@ if (window.Cloud?.on) {
 }
 
 /* ---- starting ---- */
+const CHOICES = Object.fromEntries((W.start.options || []).map(([id]) => [id, true]));      // a game's own switches for a new city, all on at first
 const PLACES = Object.keys(WORLDS);
 /* a new game: first the world, if there is more than one, and then the first port */
 function start(keepName, world) {
   if (PLACES.length === 1) world = PLACES[0];
-  const saved = stored(); started = false; $('panel').classList.remove('open'); city = new City(Math.random() * 1e9 | 0, typeof keepName === 'string' ? keepName : Sim.GAME.city, world || city?.world).addMountains(); view.show(city); dress(city.world); view.cam = { x: 0, y: N * Art.HH, z: .62 }; lastNews = null; $('news').textContent = world ? W.start.pickPort : W.start.pickWorld; $('news').className = '';
+  const saved = stored(); started = false; $('panel').classList.remove('open'); city = new City(Math.random() * 1e9 | 0, typeof keepName === 'string' ? keepName : Sim.GAME.city, world || city?.world).addMountains(); Object.assign(city, CHOICES); view.show(city); dress(city.world); view.cam = { x: 0, y: N * Art.HH, z: .62 }; lastNews = null; $('news').textContent = world ? W.start.pickPort : W.start.pickWorld; $('news').className = '';
   const own = `${saved ? '<button id="cont" class="on"></button>' : ''}${window.Cloud?.on ? `<button id="mine">${Cloud.me ? 'Your cities' : 'Sign in'}</button>` : ''}`, note = window.Cloud?.say ? `<p id="say" role="status">${esc(Cloud.say)}</p>` : '';
   if (!world) {
     put('start', 'mid big', `<h2 id="cardh">${W.start.world}</h2><p>${W.start.worldText}</p>
@@ -295,7 +297,8 @@ function start(keepName, world) {
   } else {
     put('start', 'mid big', `<h2 id="cardh">Found a city on ${WORLDS[world].on}</h2><p>${W.start.portText}</p>
    <div class="ports">${Object.keys(W.ports).map(t => `<button data-port="${t}"><canvas></canvas><b>${STRUCTS[t].name}</b><span>${W.ports[t]}</span><span class="cost">${num(STRUCTS[t].cost)} of your ${num(city.funds)} ${W.money}</span></button>`).join('')}</div>
-   <div class="row"><label for="name">City name<input type="text" id="name" maxlength="24" autocomplete="off"></label><button id="again">Different map</button>${PLACES.length > 1 ? `<button id="back">${W.start.others}</button>` : ''}${own}</div>${note}`, true);
+   <div class="row"><label for="name">City name<input type="text" id="name" maxlength="24" autocomplete="off"></label><button id="again">Different map</button>${PLACES.length > 1 ? `<button id="back">${W.start.others}</button>` : ''}${own}</div>${(W.start.options || []).map(([id, name, text]) => `<label class="switch"><input type="checkbox" data-option="${id}"${CHOICES[id] ? ' checked' : ''}> <span><b>${name}</b> ${text}</span></label>`).join('')}${note}`, true);
+    $('card').querySelectorAll('[data-option]').forEach(b => { b.onchange = () => { city[b.dataset.option] = CHOICES[b.dataset.option] = b.checked; }; });
     $('name').value = city.name; $('card').querySelectorAll('[data-port]').forEach(b => { icon(b.firstChild, b.dataset.port, 320, 200); b.onclick = () => { city.name = $('name').value.trim() || Sim.GAME.city; started = true; shut(); paint(); choose(b.dataset.port); $('news').textContent = W.start.site(WORLDS[world].words.site); }; });
     $('again').onclick = () => start($('name').value, world); if ($('back')) $('back').onclick = () => start($('name').value);
   }

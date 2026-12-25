@@ -17,8 +17,8 @@ const ALL = {      // value from 0 to 1, colours from low to high
   tech: [(c, i) => c.zone[i] === IND && c.lvl[i] ? (c.tech(i) ? 1 : 0) : -1, ['#a5613a', '#c9b06a', '#7df0e0']],
   access: [(c, i) => c.road[i] ? (c.toPort.dist[i] < 0 ? 1 : 0) : c.zone[i] ? (c.access[i] < 0 ? 1 : .35) : c.st[i] && ['fun', 'learn', 'care', 'cliff'].includes(STRUCTS[c.structs[c.st[i] - 1].type].group) || c.st[i] && STRUCTS[c.structs[c.st[i] - 1].type].homes ? (c.structs[c.st[i] - 1].road < 0 ? 1 : .35) : Sim.JOINED && c.st[i] ? (c.apart(c.structs[c.st[i] - 1]) ? 1 : .35) : -1, ['#58c79b', '#d9e08a', '#d92f2f']],
 };
-/* the layers this game has, in its own order and words: name, value, colours */
-const LAYERS = Object.fromEntries(Object.entries(Words.layers).map(([id, name]) => [id, [name, ...ALL[id]]]));
+/* the layers this game has, in its own order and words: name, value, colours, and the kind of building to point out on it. Art.LAYERS holds a game's own */
+const LAYERS = Object.fromEntries(Object.entries(Words.layers).map(([id, name]) => [id, [name, ...(ALL[id] || Art.LAYERS[id])]]));
 /* Buildings that do the same job, for showing where the city already has them: every park, every school, or just this one type. '' for anything else. */
 const kin = t => { const S = STRUCTS[t]; return !S ? '' : ['park', 'fun', 'learn', 'care'].includes(S.group) ? S.group : S.covers || ''; };
 const pick = Sim.pick;      // which design stands on a plot
@@ -150,7 +150,8 @@ class View {
       if (c.wire[i] && !up) wire();
       g.globalAlpha = 1; this.out = false;
       const corner = !c.anc[i] && !q || (c.anc[i] && i === c.anc[i] + N) || (q && !c.structs[q - 1].on && i === at(c.structs[q - 1].x + STRUCTS[c.structs[q - 1].type].size - 1, c.structs[q - 1].y + STRUCTS[c.structs[q - 1].type].size - 1));
-      if (blink && !L && corner && ((c.lvl[i] && !c.powered[i]) || (c.zone[i] && !c.lvl[i] && !c.powered[i] && (x + y) % 2 === 0) || (q && !c.structs[q - 1].on))) this.bolt(...P(x + .5, y + .5, (c.lvl[i] ? 24 : 6 + (q && c.structs[q - 1].foot || 0)) + up), k);
+      const said = !L && this.after(i, x, y, clock, k, P, corner);
+      if (blink && !L && !said && corner && ((c.lvl[i] && !c.powered[i]) || (c.zone[i] && !c.lvl[i] && !c.powered[i] && (x + y) % 2 === 0) || (q && !c.structs[q - 1].on))) this.bolt(...P(x + .5, y + .5, (c.lvl[i] ? 24 : 6 + (q && c.structs[q - 1].foot || 0)) + up), k);
     }
     if (!L) this.overBuildings(clock, k, P);
     if (this.layer === 'heat') this.pipes(seen, k, P, clock);
@@ -229,7 +230,7 @@ class View {
     g.lineCap = 'butt';
   }
   /* what to point out: the kind being placed, or the security posts on the crime map */
-  get lit() { return this.focus || (this.layer === 'crime' ? 'security' : ''); }
+  get lit() { return this.focus || (this.layer === 'crime' ? 'security' : LAYERS[this.layer]?.[3] || ''); }
   /* Dims the city and draws one kind of building over it in full daylight, so none is lost at night or behind a tower. A map layer stays undimmed, since its buildings are faint already. */
   spotlight(k, P, blink) {
     const g = this.g, c = this.city, d = this.d, W = this.cv.width, H = this.cv.height; if (!this.lit) return;
@@ -262,6 +263,7 @@ class View {
   /* one tile of road, and whatever is moving along it. H is the height of the canvas */
   track(i, x, y, k, P, H, L) { this.stamp(Art.road(this.mask(this.city.road, i), this.city.terr[i] === LAKE), x, y); }
   between(i, x, y, k, P) {}      // what joins this tile to the ones behind it: drawn over those, and before anything on this one
+  after(i, x, y, clock, k, P, front) {}      // over whatever stands on this tile; front says it is the front tile of its building, or the only one. True means it shows why the building is closed, so there is no need for the sign of a power cut
   deck(i, x, y, k, P, L) {}      // a raised deck, Art.DECK high, with its legs. What stands on it is drawn after this
   move(dt) {}      // dt seconds have passed for everything that travels
   onBuilding(e, i, t, clock, k, P, L) {}      // smoke, light and movement on one building placed by hand; i is the tile at its front
