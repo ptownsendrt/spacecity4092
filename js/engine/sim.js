@@ -155,7 +155,7 @@ class City {
   }
   /* One range of low mountains for a new city: along the left or the right side at the back of the map, or down the middle, by
      the seed or as asked. Two passes and any river cut through it. Tiles are taken in order of how well they suit, until
-     MOUNTAINS.share of the dry land is mountain, so the share never varies. Uses its own dice, so the rest of the land is as it was. */
+     MOUNTAINS.share of the dry land is mountain, or the world's own mountains entry, so the share never varies. Uses its own dice, so the rest of the land is as it was. */
   addMountains(where = ['left', 'right', 'middle'][mix(this.seed + 5) % 3]) {
     let t = mix(this.seed + 77); const die = () => (t = mix(t + 1)) / 4294967296, wave = () => { const a = [1, 2.3, 4.1, 7.7].map(f => [f * 6.283 / N, die() * 6.283, 1 / f ** .7]); return k => a.reduce((n, [f, p, w]) => n + Math.sin(k * f + p) * w, 0) / 2.2; };
     const bend = wave(), wide = wave(), rough = wave(), cross = wave(), turned = where === 'left' || where === 'middle' && die() < .5, mid = where === 'middle', best = [];
@@ -167,7 +167,7 @@ class City {
       best.push([s, i]);
     }
     let land = 0, n = 0; for (let i = 0; i < NN; i++) if (this.terr[i] !== LAKE) land++;
-    for (const [, i] of best.sort((p, q) => q[0] - p[0])) { if (n >= land * MOUNTAINS.share) break; if (this.terr[i] === LAKE) land++; this.terr[i] = RIDGE; n++; }
+    for (const [, i] of best.sort((p, q) => q[0] - p[0])) { if (n >= land * (WORLDS[this.world].mountains ?? MOUNTAINS.share)) break; if (this.terr[i] === LAKE) land++; this.terr[i] = RIDGE; n++; }
     this.relief(); return this;
   }
   /* How high the ground is at each corner of each tile, in pixels, worked out from the mountain tiles and the seed: 0 on the
@@ -220,7 +220,7 @@ class City {
       for (let y = y0; y < y0 + S.size; y++) for (let x = x0; x < x0 + S.size; x++) {
         if (!inside(x, y)) { no('Off the edge of the map'); continue; }
         const i = at(x, y); p.tiles.push(i);
-        if (S.cliff && this.terr[i] !== RIDGE) no('Only on a mountainside');
+        if (S.cliff && this.terr[i] !== RIDGE) no(SAY.why.cliff || 'Only on a mountainside');
         else if (this.terr[i] === LAKE) no(this.deck[i] ? SAY.why.onDeck : WORLDS[this.world].words.block);
         else if (this.terr[i] === RIDGE && !S.cliff) no('Too steep to build on');
         else if (this.deck[i]) no(SAY.why.onDeck);

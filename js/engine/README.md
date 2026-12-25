@@ -26,7 +26,7 @@ Every field is commented in Spacecity's `js/rules.js`. What matters most for a n
 - `JOINED: true` closes every building placed by hand, power plants and parks too, unless a road to the entrance is within reach. Without it only the ones that people visit, live or work in need one.
 - `STRUCTS`: a building does its job by its fields, not by its name. `group: 'port'` brings people in, `mw` makes power, `heat` makes heat, `covers` with `reach` gives `security` or `rescue`, `teach` and `heal` serve residents, `fun` entertains, `green` lifts land value, `homes` and `jobs` hold people, `rank` makes it a reward, `cliff` puts it on a slope. A group the engine does not know is only paid for, on the `other` line of the budget.
 - `WORLDS`: at least one. With only one, the game skips that choice.
-- `MOUNTAINS.share: 0` for no mountains.
+- `MOUNTAINS.share: 0` for no mountains. A world can have a share of its own, as `mountains`. `card.mountain` in `Words` is what the card calls them, and `SAY.why.cliff` is said when a building for a slope is put anywhere else.
 - `SAY` holds messages by the engine's own ids. An id such as `ships` says what happened (too few arrivals), not which words to use.
 - Zones are always homes, shops and industry (1, 2, 3). `road`, `double`, `wire` and `pipe` are the engine's names for the things that are laid in lines.
 
@@ -42,7 +42,7 @@ manifest names. The server hands them out and links them from the page. A game w
 - `Art.LOOKS`, one for each world, and `Art.look`, the first of them: ground, sky, colours and light. See `js/worlds.js`.
 - `Art.ZONE`, `Art.zone()`, `Art.crag()`, `Art.decor()`, `Art.wire()` if there is power, and `Art.road(mask, bridge)` unless the game paints roads itself in `View.track()`.
 - `Art.PIPES`: colours for the pipes and their layer, if they carry something other than heat. See `PIPES` in `js/engine/view.js`. `card.heated` in `Words` is then the pair of words for a plot with and without it.
-- `dim` and `dusk` in a look: how colours change at night, and the red, green and blue laid over the ground then. Without them a night is violet.
+- `dim` and `dusk` in a look: how colours change at night, and the red, green and blue laid over the ground then. Without them a night is violet. What still shines then is up to the look: `glow` on the canvas that `ground` returns is a second one laid over the dark, and `glow(h, u, v)` in `rock` gives the colour of a spot on a mountain, or nothing.
 - Raised decks, on which plots stand above roads, wires, wild ground and lakes: a game that wants them gives `deck`, `deckLake` and the monthly `deckKeep` in `PRICE`, a `deck` tool, `why.deck` and `why.onDeck` in `SAY`, `deck` and `deckWhy` in `card`, `Art.DECK` (how high they are, in pixels) and `deck` in `View`, which paints one.
 - `between` in `View`: paints what joins a tile to the ones behind it, such as a tube between two buildings.
 - `after` in `View`: paints over a finished building, and can say that it has shown why the building is closed.
