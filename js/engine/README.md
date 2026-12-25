@@ -42,6 +42,8 @@ manifest names. The server hands them out and links them from the page. A game w
 - `Art.LOOKS`, one for each world, and `Art.look`, the first of them: ground, sky, colours and light. See `js/worlds.js`.
 - `Art.ZONE`, `Art.zone()`, `Art.crag()`, `Art.decor()`, `Art.wire()` if there is power, and `Art.road(mask, bridge)` unless the game paints roads itself in `View.track()`.
 - `Art.PIPES`: colours for the pipes and their layer, if they carry something other than heat. See `PIPES` in `js/engine/view.js`. `card.heated` in `Words` is then the pair of words for a plot with and without it.
+- `dim` and `dusk` in a look: how colours change at night, and the red, green and blue laid over the ground then. Without them a night is violet.
+- `between` in `View`: paints what joins a tile to the ones behind it, such as a tube between two buildings.
 - `Art.icon()`: pictures for tools that are not a building. Without it they get a plain sign.
 
 ## Keeping it shared

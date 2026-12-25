@@ -106,7 +106,7 @@ class View {
     face([P(0, N, -14), P(N, N, -14), P(N, N, -46), P(0, N, -46)], side[2]); face([P(N, N, -14), P(N, 0, -14), P(N, 0, -46), P(N, N, -46)], side[3]);
     const s = N / this.ground.width * k; g.setTransform(HW * s, HH * s, -HW * s, HH * s, o[0], o[1]); g.drawImage(this.ground, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0);
     if (k > 1.3 && !this.plain) this.grit(k, o, Math.min(1, (k - 1.3) / 1.2));
-    if (!this.layer) { this.clouds(t, k, true); if (this.dark || wet) { g.fillStyle = `rgba(16,9,38,${this.dark * .74 + wet * .1 * (1 - this.dark)})`; g.fillRect(0, 0, W, H); } }
+    if (!this.layer) { this.clouds(t, k, true); if (this.dark || wet) { g.fillStyle = `rgba(${look.dusk || '16,9,38'},${this.dark * .74 + wet * .1 * (1 - this.dark)})`; g.fillRect(0, 0, W, H); } }
 
     const seen = [], top = (c.high ? 390 : 230) * k;
     for (let q = 0; q <= 2 * N - 2; q++) { const Y = q * HH * k + o[1]; if (Y > H + top || Y < -HH * 2 * k) continue;
@@ -127,6 +127,7 @@ class View {
     for (const i of seen) {               // standing things, back to front
       const x = i % N, y = i / N | 0;
       if (L) g.globalAlpha = .28;
+      if (!L) this.between(i, x, y, k, P);
       if (c.terr[i] === RIDGE) this.peak(i, x, y, k, o);
       if (c.road[i]) this.track(i, x, y, k, P, H, L);
       else if (c.terr[i] === CRAG) { let n = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (inside(x + a, y + b) && c.terr[i + b * N + a] === CRAG) n++; this.stamp(Art.crag(n > 7 ? 2 : n > 4 ? 1 : 0, (i * 2654435761 >>> 0) >> 7 & 255), x, y); }
@@ -254,6 +255,7 @@ class View {
   /* ---- for each game to fill in. t is in milliseconds, clock in seconds, k is pixels for one unit, P(u, v, z) turns a place on the map into pixels, and L is the open map layer ---- */
   /* one tile of road, and whatever is moving along it. H is the height of the canvas */
   track(i, x, y, k, P, H, L) { this.stamp(Art.road(this.mask(this.city.road, i), this.city.terr[i] === LAKE), x, y); }
+  between(i, x, y, k, P) {}      // what joins this tile to the ones behind it: drawn over those, and before anything on this one
   move(dt) {}      // dt seconds have passed for everything that travels
   onBuilding(e, i, t, clock, k, P, L) {}      // smoke, light and movement on one building placed by hand; i is the tile at its front
   overBuildings(clock, k, P) {}      // what rises above every building
