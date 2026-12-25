@@ -4,15 +4,18 @@
 'use strict';
 const { N, NN, STRUCTS, HAB, IND, LAKE, CRAG, RIDGE, at, inside } = Sim, { HW, HH } = Art, FAR = 19 / N;      // the furthest the view can pull back
 const DAY = 480;          // seconds for a full day and night
+/* the colours of the pipes and their map layer, warm unless a game sends something else through them: the layer from without to with, a pipe
+   that is not joined and one that is, each with its highlight, what flows in it, and the area a new one serves with its outline */
+const PIPES = { layer: ['#3f78d8', '#8a6aa8', '#ff8f2e'], off: ['#7f8fa8', '#c3cedd'], on: ['#ff7a1c', '#ffd27a'], flow: '#fff6e0', area: ['#ff9a3c', '#ffd27a'], ghost: '#ffd9a0', ...Art.PIPES };
 const ALL = {      // value from 0 to 1, colours from low to high
   value: [(c, i) => c.value[i] / 80, ['#5b2742', '#c4683c', '#ffe9a8']],
   dirt: [(c, i) => c.dirt[i] / 60, ['#f3d7a4', '#a5613a', '#2a0f1c']],
   crime: [(c, i) => c.crime[i] / 60, ['#f3d7a4', '#e2574a', '#5b0f2a']],
   traffic: [(c, i) => c.road[i] ? .15 + c.jam[i] / 70 : -1, ['#58c79b', '#f2c63c', '#d92f2f']],
   power: [(c, i) => c.zone[i] || c.st[i] || c.wire[i] ? (c.powered[i] ? 0 : 1) : -1, ['#7df0e0', '#7df0e0', '#d92f2f']],
-  heat: [(c, i) => c.zone[i] || c.st[i] && STRUCTS[c.structs[c.st[i] - 1].type].heat ? (c.heated[i] || c.st[i] ? 1 : 0) : -1, ['#3f78d8', '#8a6aa8', '#ff8f2e']],
+  heat: [(c, i) => c.zone[i] || c.st[i] && STRUCTS[c.structs[c.st[i] - 1].type].heat ? (c.heated[i] || c.st[i] ? 1 : 0) : -1, PIPES.layer],
   tech: [(c, i) => c.zone[i] === IND && c.lvl[i] ? (c.tech(i) ? 1 : 0) : -1, ['#a5613a', '#c9b06a', '#7df0e0']],
-  access: [(c, i) => c.road[i] ? (c.toPort.dist[i] < 0 ? 1 : 0) : c.zone[i] ? (c.access[i] < 0 ? 1 : .35) : c.st[i] && ['fun', 'learn', 'care', 'cliff'].includes(STRUCTS[c.structs[c.st[i] - 1].type].group) || c.st[i] && STRUCTS[c.structs[c.st[i] - 1].type].homes ? (c.structs[c.st[i] - 1].road < 0 ? 1 : .35) : -1, ['#58c79b', '#d9e08a', '#d92f2f']],
+  access: [(c, i) => c.road[i] ? (c.toPort.dist[i] < 0 ? 1 : 0) : c.zone[i] ? (c.access[i] < 0 ? 1 : .35) : c.st[i] && ['fun', 'learn', 'care', 'cliff'].includes(STRUCTS[c.structs[c.st[i] - 1].type].group) || c.st[i] && STRUCTS[c.structs[c.st[i] - 1].type].homes ? (c.structs[c.st[i] - 1].road < 0 ? 1 : .35) : Sim.JOINED && c.st[i] ? (c.apart(c.structs[c.st[i] - 1]) ? 1 : .35) : -1, ['#58c79b', '#d9e08a', '#d92f2f']],
 };
 /* the layers this game has, in its own order and words: name, value, colours */
 const LAYERS = Object.fromEntries(Object.entries(Words.layers).map(([id, name]) => [id, [name, ...ALL[id]]]));
@@ -168,7 +171,7 @@ class View {
     const g = this.g, c = this.city, run = (hot, w, col, dash) => { g.beginPath(); for (const i of seen) { if (!c.pipe[i] || (c.warm[i] >= 0) !== hot) continue; const x = i % N, y = i / N | 0, m = P(x + .5, y + .5); let any = 0;
       for (const [a, b] of Sim.SIDES) if (inside(x + a, y + b)) { const j = at(x + a, y + b), s = c.st[j]; if (c.pipe[j] || s && STRUCTS[c.structs[s - 1].type].heat) { any = 1; g.moveTo(...m); g.lineTo(...P(x + .5 + a * .5, y + .5 + b * .5)); } }
       if (!any) { g.moveTo(m[0] - .1, m[1]); g.lineTo(m[0] + .1, m[1]); } } g.strokeStyle = col; g.lineWidth = w * k; g.setLineDash(dash ? [3 * k, 11 * k] : []); g.lineDashOffset = -t * 22 * k; g.stroke(); g.setLineDash([]); };
-    g.lineCap = g.lineJoin = 'round'; for (const hot of [false, true]) { run(hot, 11, '#2c1522'); run(hot, 7.5, hot ? '#ff7a1c' : '#7f8fa8'); run(hot, 2.6, hot ? '#ffd27a' : '#c3cedd'); } run(true, 3, '#fff6e0', true); g.lineCap = 'butt';
+    g.lineCap = g.lineJoin = 'round'; for (const hot of [false, true]) { run(hot, 11, '#2c1522'); const [col, light] = hot ? PIPES.on : PIPES.off; run(hot, 7.5, col); run(hot, 2.6, light); } run(true, 3, PIPES.flow, true); g.lineCap = 'butt';
   }
   smoke(u, v, z, t, k, P, col) { const g = this.g; for (let i = 0; i < 4; i++) { const s = (t * .22 + i / 4) % 1, p = P(u, v, z + s * 34); g.globalAlpha = .34 * (1 - s); g.beginPath(); g.arc(p[0] + s * 16 * k, p[1], (3 + s * 9) * k, 0, 7); g.fillStyle = this.dark > .5 ? '#6b5a78' : col || '#4d2f38'; g.fill(); } g.globalAlpha = 1; }
   /* detail too small for the ground picture, laid over it once the view is close */
@@ -205,11 +208,11 @@ class View {
   warmth(tiles, k, P) {
     const g = this.g, R = Sim.HEAT_REACH, on = new Set();
     for (const i of tiles) { const x = i % N, y = i / N | 0; for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) if (inside(x + a, y + b)) on.add(at(x + a, y + b)); }
-    g.fillStyle = '#ff9a3c'; g.globalAlpha = .26; for (const i of on) { this.tilePath(i % N, i / N | 0); g.fill(); }
+    g.fillStyle = PIPES.area[0]; g.globalAlpha = .26; for (const i of on) { this.tilePath(i % N, i / N | 0); g.fill(); }
     const has = (x, y) => inside(x, y) && on.has(at(x, y)), edge = (...q) => { g.moveTo(...P(q[0], q[1])); g.lineTo(...P(q[2], q[3])); };
     g.globalAlpha = 1; g.beginPath(); for (const i of on) { const x = i % N, y = i / N | 0;
       if (!has(x, y - 1)) edge(x, y, x + 1, y); if (!has(x, y + 1)) edge(x, y + 1, x + 1, y + 1); if (!has(x - 1, y)) edge(x, y, x, y + 1); if (!has(x + 1, y)) edge(x + 1, y, x + 1, y + 1); }
-    g.strokeStyle = '#ffd27a'; g.lineWidth = 2 * this.d; g.stroke();
+    g.strokeStyle = PIPES.area[1]; g.lineWidth = 2 * this.d; g.stroke();
   }
   /* While a road is being doubled: how crowded every road is, drawn over the dimmed city like a route map so towers never hide it. A doubled one shows as two lines. */
   routes(seen, k, P) {
@@ -242,7 +245,7 @@ class View {
     const S = STRUCTS[G.tool], col = G.ok ? '#7df0e0' : '#ff5a4d';
     if (G.tool === 'pipe' && G.ok) this.warmth(G.tiles, k, P);
     g.fillStyle = col; g.globalAlpha = .42; for (const i of G.tiles) { this.tilePath(i % N, i / N | 0); g.fill(); } g.globalAlpha = 1;
-    if (G.tool === 'pipe') { g.globalAlpha = .9; for (const i of G.tiles) { const p = P(i % N + .5, (i / N | 0) + .5); g.beginPath(); g.arc(...p, 5 * k, 0, 7); g.fillStyle = '#ffd9a0'; g.fill(); } g.globalAlpha = 1; }
+    if (G.tool === 'pipe') { g.globalAlpha = .9; for (const i of G.tiles) { const p = P(i % N + .5, (i / N | 0) + .5); g.beginPath(); g.arc(...p, 5 * k, 0, 7); g.fillStyle = PIPES.ghost; g.fill(); } g.globalAlpha = 1; }
     if (S) { if (S.reach) { const p = P(G.x + S.size / 2, G.y + S.size / 2); g.beginPath(); g.ellipse(p[0], p[1], S.reach * 45.25 * k, S.reach * 22.6 * k, 0, 0, 7); g.strokeStyle = '#fff6e0'; g.setLineDash([8, 6]); g.lineWidth = 2; g.stroke(); g.setLineDash([]); }
       g.globalAlpha = G.ok ? .82 : .4; if (S.cliff && this.city.high) this.lift = this.city.high[Math.min(N, G.y + S.size) * (N + 1) + Math.min(N, G.x + S.size)]; this.stamp(Art.struct(G.tool, G.look), G.x, G.y); this.lift = 0; g.globalAlpha = 1; }
     else if (!G.tiles.length && inside(G.x, G.y)) { this.tilePath(G.x, G.y); g.strokeStyle = col; g.lineWidth = 2 * this.d; g.stroke(); }
