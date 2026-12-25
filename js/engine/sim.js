@@ -93,6 +93,7 @@ class City {
     this.pipe = new Uint8Array(NN);      // heat pipes, underground, so they can pass below anything
     this.anc = new Int16Array(NN);       // 1 + index of the top corner of a merged 2x2 building
     this.st = new Int16Array(NN);        // 1 + index into structs
+    this.deck = new Uint8Array(NN);      // 1 under a raised deck: plots stand on it, above whatever is on the ground there
     this.lock = new Uint8Array(NN);      // the largest level a locked plot may reach, or 0 when it is not locked
     this.structs = [];
     this.waiting = 0;                    // settlers who have come but have no home yet
@@ -220,8 +221,9 @@ class City {
         if (!inside(x, y)) { no('Off the edge of the map'); continue; }
         const i = at(x, y); p.tiles.push(i);
         if (S.cliff && this.terr[i] !== RIDGE) no('Only on a mountainside');
-        else if (this.terr[i] === LAKE) no(WORLDS[this.world].words.block);
+        else if (this.terr[i] === LAKE) no(this.deck[i] ? SAY.why.onDeck : WORLDS[this.world].words.block);
         else if (this.terr[i] === RIDGE && !S.cliff) no('Too steep to build on');
+        else if (this.deck[i]) no(SAY.why.onDeck);
         else if (!this.empty(i)) no('Something is in the way');
         else if (this.terr[i] === CRAG && !S.rank) p.cost += PRICE.crag;
       }
@@ -237,7 +239,7 @@ class City {
         if (tool === 'road') {
           if (this.road[i]) continue;
           if (this.terr[i] === RIDGE) { no(SAY.why.roadSteep); continue; }
-          if (this.st[i] || this.lvl[i]) { no('Something is in the way'); continue; }
+          if (this.st[i] || this.lvl[i] && !this.deck[i]) { no('Something is in the way'); continue; }
           p.cost += this.terr[i] === LAKE ? PRICE.bridge : PRICE.road + (this.terr[i] === CRAG ? PRICE.crag : 0);
         } else if (tool === 'double') {      // a second level over road that is already there
           if (this.road[i] !== 1) continue;
@@ -254,19 +256,22 @@ class City {
       }
       if (tool === 'double' && !p.tiles.length) no(path.some(i => this.road[i]) ? SAY.why.double : SAY.why.noRoad);
     } else {
-      const z = { hab: HAB, com: COM, ind: IND }[tool];
+      const z = { hab: HAB, com: COM, ind: IND }[tool], up = inside(x0, y0) && this.deck[at(x0, y0)];      // plots are marked out on a deck or on the ground, whichever the drag began on
       for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) {
         const i = at(x, y);
         if (z) {
-          if (this.terr[i] === LAKE || this.terr[i] === RIDGE || !this.empty(i) || this.zone[i] === z) continue;
-          p.cost += PRICE.zone + (this.terr[i] === CRAG ? PRICE.crag : 0); p.tiles.push(i);
+          if (this.deck[i] !== up || this.zone[i] === z || (up ? this.lvl[i] : this.terr[i] === LAKE || this.terr[i] === RIDGE || !this.empty(i))) continue;
+          p.cost += PRICE.zone + (this.terr[i] === CRAG && !up ? PRICE.crag : 0); p.tiles.push(i);
+        } else if (tool === 'deck') {
+          if (this.deck[i] || this.zone[i] || this.st[i] || this.terr[i] === RIDGE) continue;
+          p.cost += this.terr[i] === LAKE ? PRICE.deckLake : PRICE.deck; p.tiles.push(i);
         } else if (tool === 'unpipe') {
           if (this.pipe[i]) { p.cost += PRICE.clear; p.tiles.push(i); }
         } else if (tool === 'clear') {
-          if (this.road[i] || this.wire[i] || this.st[i] || this.zone[i] || this.terr[i] === CRAG) { p.cost += PRICE.clear; p.tiles.push(i); }
+          if (this.road[i] || this.wire[i] || this.st[i] || this.zone[i] || this.deck[i] || this.terr[i] === CRAG) { p.cost += PRICE.clear; p.tiles.push(i); }
         }
       }
-      if (!p.tiles.length) no(z ? 'Nothing to zone here' : tool === 'unpipe' ? SAY.why.noPipe : 'Nothing to clear here');
+      if (!p.tiles.length) no(z ? 'Nothing to zone here' : tool === 'deck' ? SAY.why.deck : tool === 'unpipe' ? SAY.why.noPipe : 'Nothing to clear here');
     }
     if (p.ok && tool === 'clear' && this.lastPortIn(p.tiles)) no(SAY.why.lastPort);
     if (p.ok && p.cost > Math.max(0, this.funds)) no(SAY.why.money);
@@ -297,14 +302,16 @@ class City {
       if (p.tool === 'clear') { this.wipe(i); continue; }
       if (p.tool === 'pipe' || p.tool === 'unpipe') { this.pipe[i] = p.tool === 'pipe' ? 1 : 0; continue; }
       if (p.tool === 'double') { this.road[i] = 2; continue; }
-      if (this.terr[i] === CRAG) this.terr[i] = PLAIN;
-      if (p.tool === 'road') { this.road[i] = 1; this.zone[i] = this.lock[i] = 0; }
+      if (p.tool === 'deck') { this.deck[i] = 1; continue; }
+      const up = this.deck[i]; if (this.terr[i] === CRAG && (!up || p.tool === 'road')) this.terr[i] = PLAIN;
+      if (p.tool === 'road') { this.road[i] = 1; if (!up) this.zone[i] = this.lock[i] = 0; }
       else if (p.tool === 'wire') this.wire[i] = 1;
-      else { this.zone[i] = { hab: HAB, com: COM, ind: IND }[p.tool]; this.wire[i] = this.lock[i] = 0; }
+      else { this.zone[i] = { hab: HAB, com: COM, ind: IND }[p.tool]; this.lock[i] = 0; if (!up) this.wire[i] = 0; }
     }
     this.refresh();
     return true;
   }
+  /* clears what is on top: a plot on a deck, then the deck, then what is on the ground */
   wipe(i) {
     if (this.st[i]) {
       const k = this.st[i]; this.moved.out += this.structs[k - 1].people || 0; const steep = STRUCTS[this.structs[k - 1].type].cliff; this.structs[k - 1] = null;
@@ -313,6 +320,7 @@ class City {
     }
     if (this.anc[i]) this.split(i);
     if (this.zone[i] === HAB) this.moved.out += HOLDS[HAB][this.lvl[i]];
+    if (this.deck[i]) { if (this.zone[i]) this.zone[i] = this.lvl[i] = this.lock[i] = 0; else this.deck[i] = 0; return; }
     this.zone[i] = this.lvl[i] = this.road[i] = this.wire[i] = this.lock[i] = 0;
     if (this.terr[i] === CRAG) this.terr[i] = PLAIN;
   }
@@ -623,7 +631,7 @@ class City {
     for (const [a, b] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
       const X = x + a, Y = y + b; if (!inside(X, Y) || !inside(X + 1, Y + 1)) continue;
       const B = this.block(at(X, Y));
-      if (B.some(j => this.zone[j] !== z || this.anc[j] || this.lvl[j] < 2 || !this.heated[j] || (this.lock[j] && this.lock[j] < 4))) continue;
+      if (B.some(j => this.zone[j] !== z || this.deck[j] !== this.deck[i] || this.anc[j] || this.lvl[j] < 2 || !this.heated[j] || (this.lock[j] && this.lock[j] < 4))) continue;
       if (settle(B.reduce((n, j) => n + H[4] - H[this.lvl[j]], 0))) { const lock = Math.max(...B.map(j => this.lock[j])); for (const j of B) { this.lvl[j] = 4; this.anc[j] = at(X, Y) + 1; this.lock[j] = lock; } }      // a locked tower that fell apart may stand again
       return;
     }
@@ -646,7 +654,7 @@ class City {
     for (const s of this.structs) if (s && STRUCTS[s.type].jobs && this.open(s)) inc[COM] += STRUCTS[s.type].jobs * (.5 + this.value[at(s.x, s.y)] / 100) * this.tax[COM] / 100 * 4.4;
     const L = { hab: inc[HAB], com: inc[COM], ind: inc[IND], road: 0, port: 0, power: 0, heat: 0, security: 0, rescue: 0, school: 0, hospital: 0, dome: 0, cliff: 0, venues: 0, tickets: Math.round(this.visitors * TICKET), admin: 0, loan: 0 };
     let r = 0; for (let i = 0; i < NN; i++) if (this.road[i]) r += (this.terr[i] === LAKE ? 1.6 : .4) * this.road[i];
-    L.road = r * this.fund.road / 100;
+    L.road = r * this.fund.road / 100; if (PRICE.deck) { L.deck = 0; for (let i = 0; i < NN; i++) L.deck += this.deck[i] * PRICE.deckKeep; }
     for (const s of this.structs) if (s) {
       const S = STRUCTS[s.type];
       if (S.group === 'port') L.port += S.upkeep; else if (S.group === 'power') L.power += S.upkeep; else if (S.group === 'heat') L.heat += S.upkeep;
@@ -656,7 +664,7 @@ class City {
     L.loan = this.loans.length * LOAN.monthly;
     for (const k in L) L[k] = Math.round(L[k]);
     L.income = L.hab + L.com + L.ind + L.tickets;
-    L.spending = L.road + L.port + L.power + L.heat + L.security + L.rescue + L.school + L.hospital + L.dome + L.cliff + L.venues + (L.other || 0) + L.admin + L.loan;
+    L.spending = L.road + L.port + L.power + L.heat + L.security + L.rescue + L.school + L.hospital + L.dome + L.cliff + L.venues + (L.other || 0) + (L.deck || 0) + L.admin + L.loan;
     return L;
   }
   borrow() {
@@ -764,7 +772,7 @@ class City {
     for (const k of ['seed', 'rng', 'name', 'funds', 'tick', 'tax', 'fund', 'loans', 'learning', 'health', 'waiting', 'history', 'log', 'told', 'rank', 'last', 'moved', 'boom', 'trend']) o[k] = this[k];
     o.structs = this.structs.map(s => s && { type: s.type, x: s.x, y: s.y, ...(s.people && { people: s.people }), ...(s.look && { look: s.look }) });
     for (const k of ['terr', 'zone', 'lvl', 'road', 'wire', 'anc', 'st']) o[k] = pack(this[k]);
-    o.pipe = pack(this.pipe); o.value = pack(this.value); o.lock = pack(this.lock);   // crime depends on last month's land value
+    o.pipe = pack(this.pipe); o.value = pack(this.value); o.lock = pack(this.lock); if (PRICE.deck) o.deck = pack(this.deck);   // crime depends on last month's land value
     return JSON.parse(JSON.stringify(o));
   }
   static load(o) {
@@ -776,6 +784,7 @@ class City {
     c.fund = { ...FUND, ...c.fund }; c.learning = o.learning || 0; c.health = o.health || 0;      // an old save may have neither
     unpack(o.value, c.value); if (o.pipe) unpack(o.pipe, c.pipe);      // or no pipes
     if (o.lock) unpack(o.lock, c.lock);      // or no locks
+    if (o.deck) unpack(o.deck, c.deck);      // or no decks
     c.relief(); c.refresh(); return c;
   }
 }

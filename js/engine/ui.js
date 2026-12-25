@@ -8,12 +8,12 @@ const view = new View($('map'));
 let city, tool = 'look', speed = 1, held = null, lastNews = null, open = null, started = false;
 
 /* ---- tools ---- */
-const TOOLS = W.tools.map(([id, name, cost]) => STRUCTS[id] ? [id, STRUCTS[id].name, STRUCTS[id].cost] : [id, name, cost]), DRAWN = ['road', 'double', 'wire', 'pipe'];
+const TOOLS = W.tools.map(([id, name, cost]) => STRUCTS[id] ? [id, STRUCTS[id].name, STRUCTS[id].cost] : [id, name, cost]), DRAWN = ['road', 'double', 'wire', 'pipe', 'deck'];
 /* these buttons open a list of places to choose from */
 const MENUS = W.menus;
 const rankOf = t => RANKS[STRUCTS[t].rank];
 const menuOf = id => STRUCTS[id] && (STRUCTS[id].rank ? 'rewards' : { park: 'parks', fun: 'fun', learn: 'civic', care: 'civic', cliff: 'cliff' }[STRUCTS[id].group]);
-const DRAGS = { road: 1, double: 1, wire: 1, pipe: 1, hab: 1, com: 1, ind: 1, clear: 1 };
+const DRAGS = { road: 1, double: 1, wire: 1, pipe: 1, deck: 1, hab: 1, com: 1, ind: 1, clear: 1 };
 function icon(cv, id, W = 128, H = 80, look = 0) {
   cv.width = W; cv.height = H; const g = cv.getContext('2d'); g.lineCap = g.lineJoin = 'round';
   const put = (s, k, x = W / 2, y = H - 4) => g.drawImage(s.c, x - s.w * k / 2, y - s.t * k, s.w * k, s.t * k);
@@ -34,7 +34,8 @@ const job = () => tool === 'clear' && view.layer === 'heat' ? 'unpipe' : tool;
 let style = 0;      // which design of a school or hospital is being placed
 function choose(id, look = 0) {
   tool = id; style = look; TOOLS.forEach(([t]) => { const on = t === id || t === menuOf(id); $('t-' + t).classList.toggle('on', on); $('t-' + t).setAttribute('aria-pressed', on); });
-  $('map').classList.toggle('hand', id === 'look'); view.grid = id !== 'look'; view.focus = View.kin(id); view.busy = id === 'double'; view.ghost = null; $('tip').hidden = true;
+  $('map').classList.toggle('hand', id === 'look'); view.grid = id !== 'look'; view.focus = View.kin(id); view.busy = id === 'double'; view.over = ['hab', 'com', 'ind', 'clear'].includes(id); view.under = ['road', 'double', 'wire', 'pipe'].includes(id); view.drag = null;      // decks turn see-through while something is laid under them
+  view.ghost = null; $('tip').hidden = true;
   if (id === 'pipe' && view.layer !== 'heat') { before = view.layer; show('heat'); } else if (id !== 'pipe' && id !== 'clear' && before !== null) { show(before); before = null; }      // laying pipes opens the underground view
   if (id !== 'look') { view.pick = -1; if (open === 'look' || open === 'award' || MENUS[open]) shut(); }
 }
@@ -69,8 +70,8 @@ map.onpointerdown = e => {
   if (fingers.size === 2) { held = pan = null; view.ghost = null; $('tip').hidden = true; const [a, b] = [...fingers.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; return; }
   if (e.pointerType === 'touch') press = setTimeout(long, HOLD, p);
   if (e.button || tool === 'look' || !started) { pan = { p, x: view.cam.x, y: view.cam.y, moved: false, right: e.button > 0 }; return; }
-  const [x, y] = spot(...p); if (!inside(x, y)) { pan = { p, x: view.cam.x, y: view.cam.y, moved: true }; return; }
-  held = [x, y]; hover(p, held);
+  view.drag = null; const [x, y] = spot(...p); if (!inside(x, y)) { pan = { p, x: view.cam.x, y: view.cam.y, moved: true }; return; }
+  held = [x, y]; if (view.over && Art.DECK) view.drag = city.deck[at(x, y)] && view.toTile(p[0], p[1] + Art.DECK * view.cam.z).join() === held.join() ? 'up' : 'down'; hover(p, held);
 };
 map.onpointermove = e => {
   const p = pos(e), from = fingers.get(e.pointerId); if (from) { if (Math.hypot(p[0] - from.down[0], p[1] - from.down[1]) > 8) letGo(); fingers.set(e.pointerId, Object.assign(p, { down: from.down })); }
@@ -84,7 +85,7 @@ map.onpointerup = e => {
   if (pinch) { if (!fingers.size) pinch = null; return; }
   if (pan) { const q = pan; pan = null; if (!q.moved) { if (q.right && tool !== 'look') choose('look'); else if (started) inspect(p); } return; }
   if (!held) return;
-  hover(p, DRAGS[tool] ? held : null); held = null; const G = view.ghost; if (!G) return;
+  hover(p, DRAGS[tool] ? held : null); held = view.drag = null; const G = view.ghost; if (!G) return;
   if (G.ok) { const first = !city.hasPort(); city.build(G); if (first) landed(G); else if (STRUCTS[tool] && STRUCTS[tool].size > 1) choose('look'); keep(); paint(); }
   else flash(G.why);
   view.ghost = null; $('tip').hidden = true; if (e.pointerType === 'mouse') hover(p);
@@ -207,7 +208,7 @@ function look() {
     else if (l > 2 && !c.heated[i]) why = l === 3 ? W.card.tooCold : W.card.coldTower;
     else if (c.demand[z] < -.1) why = `There is little demand for ${ZN[z].toLowerCase()} right now.`; else if (z === HAB && c.waiting < 12) why = W.card.waiting;
     else if (l < 5) { const v = c.value[i], need = Sim.VALUE_NEEDED[z][l + 1]; why = v >= need ? 'Growing.' : c.dirt[i] > 40 && z !== 3 ? 'Pollution is holding this plot back.' : `A bigger building needs a land value of ${need} here.`; } else why = 'As large as it gets.';
-  } else if (c.road[i]) { const two = c.road[i] > 1; name = (two ? W.card.double : W.card.road) + (c.terr[i] === 1 ? ' bridge' : ''); rows.push(['Crowding', grade(c.jam[i], ['Light', 'Moderate', 'Heavy', 'Jammed'])], ['Riders', num(c.riders[i])], ['Runs freely up to', num(35 * Sim.TRACK * c.road[i] * (.6 + .4 * c.fund.road / 100))]); if (c.jam[i] >= 35) why = two ? W.card.stillCrowded : W.card.crowded; if (c.toPort.dist[i] < 0) why = W.card.notJoined; }
+  } else if (c.deck[i]) { name = W.card.deck; why = W.card.deckWhy; } else if (c.road[i]) { const two = c.road[i] > 1; name = (two ? W.card.double : W.card.road) + (c.terr[i] === 1 ? ' bridge' : ''); rows.push(['Crowding', grade(c.jam[i], ['Light', 'Moderate', 'Heavy', 'Jammed'])], ['Riders', num(c.riders[i])], ['Runs freely up to', num(35 * Sim.TRACK * c.road[i] * (.6 + .4 * c.fund.road / 100))]); if (c.jam[i] >= 35) why = two ? W.card.stillCrowded : W.card.crowded; if (c.toPort.dist[i] < 0) why = W.card.notJoined; }
   else { const w = WORLDS[c.world].words; name = c.terr[i] === 1 ? w.lake : c.terr[i] === 2 ? w.crag : c.terr[i] === Sim.RIDGE ? 'Mountain' : c.wire[i] ? W.card.wire : w.plain; if (c.terr[i] === Sim.RIDGE) why = W.card.steep; }
   if (c.terr[i] !== 1) rows.push(['Land value', `${grade(c.value[i], ['Very low', 'Low', 'Good', 'High'])}, ${Math.round(c.value[i])} of 100`], ...(z || s ? [['Value from parks', gain(c.parkLift[i])], ['Value from entertainment', gain(c.funLift[i])]] : []), ['Pollution', grade(c.dirt[i], ['Clean', 'Some', 'Dirty', 'Foul'])]); if (c.pop > 0 && z) rows.push(['Crime', grade(c.crime[i], ['Rare', 'Some', 'Common', 'Severe'])]);
   const b = $('lock'), text = c.lock[i] ? 'Unlock, let it grow' : 'Lock at this size'; b.hidden = !c.lockable(i); if (b.textContent !== text) b.textContent = text;      // the button stays in place while the card is redrawn, so a press is never lost
