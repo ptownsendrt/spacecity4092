@@ -14,12 +14,13 @@ function tone(c, k) {                     // k above 0 lightens, below 0 darkens
   const a = hex(c), b = k > 0 ? (LIV ? [255, 255, 255] : [255, 244, 222]) : LIV ? [a[0] * .3 + 10, a[1] * .3 + 6, a[2] * .3 + 22] : [40, 18, 36], t = Math.min(1, Math.abs(k));
   return '#' + a.map((v, i) => to2(v + (b[i] - v) * t)).join('') + c.slice(7);
 }
+const DIM = [.27, .25, .38, 8, 7, 20];     // how much of its red, green and blue a colour keeps at night, and what is added to each; a look can bring its own as dim
 /* Colours starting with "!" give off light, so night does not dim them. */
 function ink(c) {
   if (c[0] === '!') return OUT ? '#231b30' : c.slice(1);
   if (LIV) c = LIV.map[c] || c;
   if (!NIGHT || c[0] !== '#') return c;
-  const [r, g, b] = hex(c); return '#' + to2(r * .27 + 8) + to2(g * .25 + 7) + to2(b * .38 + 20) + c.slice(7);
+  const m = Art.look && Art.look.dim || DIM; return '#' + hex(c).map((v, i) => to2(v * m[i] + m[i + 3])).join('') + c.slice(7);
 }
 function rng(seed) { let t = seed * 7919 + 13; return () => { t = (t + 0x6D2B79F5) | 0; let r = Math.imul(t ^ t >>> 15, t | 1); r ^= r + Math.imul(r ^ r >>> 7, r | 61); return ((r ^ r >>> 14) >>> 0) / 4294967296; }; }
 const hash = s => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };

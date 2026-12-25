@@ -17,8 +17,8 @@ const ALL = {      // value from 0 to 1, colours from low to high
   tech: [(c, i) => c.zone[i] === IND && c.lvl[i] ? (c.tech(i) ? 1 : 0) : -1, ['#a5613a', '#c9b06a', '#7df0e0']],
   access: [(c, i) => c.road[i] ? (c.toPort.dist[i] < 0 ? 1 : 0) : c.zone[i] ? (c.access[i] < 0 ? 1 : .35) : c.st[i] && ['fun', 'learn', 'care', 'cliff'].includes(STRUCTS[c.structs[c.st[i] - 1].type].group) || c.st[i] && STRUCTS[c.structs[c.st[i] - 1].type].homes ? (c.structs[c.st[i] - 1].road < 0 ? 1 : .35) : Sim.JOINED && c.st[i] ? (c.apart(c.structs[c.st[i] - 1]) ? 1 : .35) : -1, ['#58c79b', '#d9e08a', '#d92f2f']],
 };
-/* the layers this game has, in its own order and words: name, value, colours */
-const LAYERS = Object.fromEntries(Object.entries(Words.layers).map(([id, name]) => [id, [name, ...ALL[id]]]));
+/* the layers this game has, in its own order and words: name, value, colours, and the kind of building to point out on it. Art.LAYERS holds a game's own */
+const LAYERS = Object.fromEntries(Object.entries(Words.layers).map(([id, name]) => [id, [name, ...(ALL[id] || Art.LAYERS[id])]]));
 /* Buildings that do the same job, for showing where the city already has them: every park, every school, or just this one type. '' for anything else. */
 const kin = t => { const S = STRUCTS[t]; return !S ? '' : ['park', 'fun', 'learn', 'care'].includes(S.group) ? S.group : S.covers || ''; };
 const pick = Sim.pick;      // which design stands on a plot
@@ -53,6 +53,8 @@ class View {
   }
   /* the tile of ground at this spot: on a mountain, the slope nearest the front */
   land(px, py) {
+    const up = this.over && Art.DECK && this.toTile(px, py + Art.DECK * this.cam.z); if (up && inside(...up) && (this.drag ? this.drag === 'up' : this.city.deck[at(...up)])) return up;      // a drag that began on a deck stays at that height
+    if (up && this.drag) return this.toTile(px, py);
     const [gx, gy] = this.toTile(px, py), c = this.city; if (!c || !c.high) return [gx, gy];
     const m = this.cam, X = (px - this.w / 2) / m.z + m.x, Y = (py - this.h / 2) / m.z + m.y, col = Math.floor(X / HW);
     for (let q = gx + gy + 12; q >= gx + gy - 1; q--) for (const d of [col + 1, col]) { if (q + d & 1) continue; const x = (q + d) / 2, y = (q - d) / 2; if (inside(x, y) && c.terr[at(x, y)] === RIDGE && this.onSlope(x, y, X, Y)) return [x, y]; }
@@ -67,9 +69,10 @@ class View {
       const i = at(x, y), e = c.st[i] && c.structs[c.st[i] - 1], a = c.anc[i] - 1; let s, u = x, v = y;
       if (c.terr[i] === RIDGE && this.onSlope(x, y, X, Y)) rock ||= [x, y];      // the slope hides what stands behind it, but not a building in front of it
       if (rock && x + y < rock[0] + rock[1]) return rock;
-      if (e) { s = Art.struct(e.type, e.look); u = e.x; v = e.y; } else if (c.lvl[i]) { const big = a >= 0; if (big) { u = a % N; v = a / N | 0; } s = Art.building(c.zone[i], c.lvl[i], pick(big ? a : i), false, c.tech(i)); } else continue;
+      const up = c.deck[i] ? Art.DECK : 0;
+      if (e) { s = Art.struct(e.type, e.look); u = e.x; v = e.y; } else if (c.lvl[i]) { const big = a >= 0; if (big) { u = a % N; v = a / N | 0; } s = Art.building(c.zone[i], c.lvl[i], pick(big ? a : i), false, c.tech(i)); } else if (up) { const [a, b] = this.toTile(px, py + up * m.z); if (a === x && b === y) return [x, y]; continue; } else continue;
       const strip = Math.floor((X - (u - v) * HW + s.w / 2) / HW); if (s.n > 1 && !(y - v === s.n - 1 && strip === x - u) && !(x - u === s.n - 1 && strip === 2 * s.n - 1 - (y - v))) continue;
-      const f = s.c.width / s.w, sx = Math.floor((X - (u - v) * HW + s.w / 2) * f), sy = Math.floor((Y - (u + v) * HH + s.h + (e && e.foot || 0)) * f); if (sx < 0 || sy < 0 || sx >= s.c.width || sy >= s.c.height) continue;
+      const f = s.c.width / s.w, sx = Math.floor((X - (u - v) * HW + s.w / 2) * f), sy = Math.floor((Y - (u + v) * HH + s.h + (e && e.foot || 0) + up) * f); if (sx < 0 || sy < 0 || sx >= s.c.width || sy >= s.c.height) continue;
       if (!dot) { const o = document.createElement('canvas'); o.width = o.height = 1; dot = o.getContext('2d', { willReadFrequently: true }); }
       dot.clearRect(0, 0, 1, 1); dot.drawImage(s.c, sx, sy, 1, 1, 0, 0, 1, 1); if (dot.getImageData(0, 0, 1, 1).data[3] > 60) return [x, y];
     }
@@ -89,7 +92,7 @@ class View {
     if (n < .98) put('c');
     if (n > .02) { const was = g.globalAlpha; g.globalAlpha = was * Math.min(1, n * 1.02); put(this.out ? 'off' : 'night'); g.globalAlpha = was; }
   }
-  tilePath(x, y, n = 1) { const g = this.g, k = this.cam.z * this.d, o = this.origin, H = this.city.high, M = N + 1, p = (u, v) => [(u - v) * HW * k + o[0], ((u + v) * HH - (H && inside(Math.round(u) - 1, Math.round(v) - 1) ? H[Math.round(v) * M + Math.round(u)] : 0)) * k + o[1]]; g.beginPath(); g.moveTo(...p(x, y)); g.lineTo(...p(x + n, y)); g.lineTo(...p(x + n, y + n)); g.lineTo(...p(x, y + n)); g.closePath(); }
+  tilePath(x, y, n = 1) { const g = this.g, k = this.cam.z * this.d, o = this.origin, H = this.city.high, M = N + 1, p = (u, v) => [(u - v) * HW * k + o[0], ((u + v) * HH - (H && inside(Math.round(u) - 1, Math.round(v) - 1) ? H[Math.round(v) * M + Math.round(u)] : 0) - (this.lift || 0)) * k + o[1]]; g.beginPath(); g.moveTo(...p(x, y)); g.lineTo(...p(x + n, y)); g.lineTo(...p(x + n, y + n)); g.lineTo(...p(x, y + n)); g.closePath(); }
   mask(arr, i, also, over = 0) { const x = i % N, y = i / N | 0; let m = 0; Sim.SIDES.forEach(([a, b], k) => { if (inside(x + a, y + b)) { const j = at(x + a, y + b); if (arr[j] > over || (also && also(j))) m |= 1 << k; } }); return m; }
 
   draw(t) {
@@ -106,7 +109,7 @@ class View {
     face([P(0, N, -14), P(N, N, -14), P(N, N, -46), P(0, N, -46)], side[2]); face([P(N, N, -14), P(N, 0, -14), P(N, 0, -46), P(N, N, -46)], side[3]);
     const s = N / this.ground.width * k; g.setTransform(HW * s, HH * s, -HW * s, HH * s, o[0], o[1]); g.drawImage(this.ground, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0);
     if (k > 1.3 && !this.plain) this.grit(k, o, Math.min(1, (k - 1.3) / 1.2));
-    if (!this.layer) { this.clouds(t, k, true); if (this.dark || wet) { g.fillStyle = `rgba(16,9,38,${this.dark * .74 + wet * .1 * (1 - this.dark)})`; g.fillRect(0, 0, W, H); } }
+    if (!this.layer) { this.clouds(t, k, true); if (this.dark || wet) { g.fillStyle = `rgba(${look.dusk || '16,9,38'},${this.dark * .74 + wet * .1 * (1 - this.dark)})`; g.fillRect(0, 0, W, H); } }
 
     const seen = [], top = (c.high ? 390 : 230) * k;
     for (let q = 0; q <= 2 * N - 2; q++) { const Y = q * HH * k + o[1]; if (Y > H + top || Y < -HH * 2 * k) continue;
@@ -116,7 +119,7 @@ class View {
 
     for (const i of seen) {               // flat things
       const x = i % N, y = i / N | 0;
-      if (c.zone[i] && !c.lvl[i] && !c.road[i]) this.stamp(Art.zone(c.zone[i]), x, y);
+      if (c.zone[i] && !c.lvl[i] && !c.road[i] && !c.deck[i]) this.stamp(Art.zone(c.zone[i]), x, y);
       else if (c.terr[i] === LAKE && !L && cam.z > .45) this.glint(i, x, y, clock, k, P);
       if (L) { const v = L[1](c, i); if (v >= 0) { this.tilePath(x, y); g.fillStyle = ramp(this.layer, v); g.globalAlpha = .78; g.fill(); g.globalAlpha = 1; } }
     }
@@ -127,27 +130,32 @@ class View {
     for (const i of seen) {               // standing things, back to front
       const x = i % N, y = i / N | 0;
       if (L) g.globalAlpha = .28;
+      if (!L) this.between(i, x, y, k, P);
       if (c.terr[i] === RIDGE) this.peak(i, x, y, k, o);
       if (c.road[i]) this.track(i, x, y, k, P, H, L);
       else if (c.terr[i] === CRAG) { let n = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (inside(x + a, y + b) && c.terr[i + b * N + a] === CRAG) n++; this.stamp(Art.crag(n > 7 ? 2 : n > 4 ? 1 : 0, (i * 2654435761 >>> 0) >> 7 & 255), x, y); }
-      else if (!c.terr[i] && !c.road[i] && !c.zone[i] && !c.st[i] && !c.wire[i] && cam.z > .4) { const q = (i * 2654435761 >>> 0) % 1000; if (q < 125) { const kind = q < 45 ? 0 : q < 72 ? 1 : q < 78 ? 2 : q < 90 ? 3 : q < 122 ? 4 : 5; this.stamp(Art.decor(kind, q), x, y); if (kind === 2 && !L && look.spray) this.smoke(x + .5, y + .5, 7, clock + q, k, P, look.spray); } }
+      else if (!c.terr[i] && !c.road[i] && !c.zone[i] && !c.st[i] && !c.wire[i] && !c.deck[i] && cam.z > .4) { const q = (i * 2654435761 >>> 0) % 1000; if (q < 125) { const kind = q < 45 ? 0 : q < 72 ? 1 : q < 78 ? 2 : q < 90 ? 3 : q < 122 ? 4 : 5; this.stamp(Art.decor(kind, q), x, y); if (kind === 2 && !L && look.spray) this.smoke(x + .5, y + .5, 7, clock + q, k, P, look.spray); } }
+      const wire = () => { const w = this.mask(c.wire, i, j => c.zone[j] && !c.deck[j] || c.st[j]); this.stamp(Art.wire(w, c.road[i]), x, y); }, up = c.deck[i] ? Art.DECK : 0;
+      if (up) { if (c.wire[i]) wire(); if (this.under && !L) g.globalAlpha = .3; this.deck(i, x, y, k, P, L); this.lift = up; if (c.zone[i] && !c.lvl[i]) this.stamp(Art.zone(c.zone[i]), x, y); }
       this.out = c.lvl[i] ? !c.powered[i] : c.st[i] ? !c.structs[c.st[i] - 1].on : false;
       if (c.lvl[i]) {
         const z = c.zone[i], l = c.lvl[i], tech = c.tech(i), art = k => tech && Art.building(z, l, k, true, true) || Art.building(z, l, k, true);      // the old works stay up until the new picture is ready
         if (c.anc[i]) { const a = c.anc[i] - 1; this.slice(art(pick(a)), a % N, a / N | 0, x, y); if (z === IND && a === i - N - 1 && c.powered[i] && !L && !tech) { const q = Art.SMOKE?.[l]?.[pick(a) % Art.variants(z, l)]; if (q) this.smoke(x - 1 + q[0], y - 1 + q[1], q[2] + 2, clock, k, P); } }
         else this.stamp(art(pick(i)), x, y);
       }
+      this.lift = 0;
       const q = c.st[i];
       if (q) { const e = c.structs[q - 1], S = STRUCTS[e.type]; this.lift = e.foot || 0; this.slice(Art.struct(e.type, e.look), e.x, e.y, x, y); this.lift = 0;
         if (x === e.x + S.size - 1 && y === e.y + S.size - 1) this.onBuilding(e, i, t, clock, k, P, L); }
-      if (c.wire[i]) { const w = this.mask(c.wire, i, j => c.zone[j] || c.st[j]); this.stamp(Art.wire(w, c.road[i]), x, y); }
+      if (c.wire[i] && !up) wire();
       g.globalAlpha = 1; this.out = false;
       const corner = !c.anc[i] && !q || (c.anc[i] && i === c.anc[i] + N) || (q && !c.structs[q - 1].on && i === at(c.structs[q - 1].x + STRUCTS[c.structs[q - 1].type].size - 1, c.structs[q - 1].y + STRUCTS[c.structs[q - 1].type].size - 1));
-      if (blink && !L && corner && ((c.lvl[i] && !c.powered[i]) || (c.zone[i] && !c.lvl[i] && !c.powered[i] && (x + y) % 2 === 0) || (q && !c.structs[q - 1].on))) this.bolt(...P(x + .5, y + .5, c.lvl[i] ? 24 : 6 + (q && c.structs[q - 1].foot || 0)), k);
+      const said = !L && this.after(i, x, y, clock, k, P, corner);
+      if (blink && !L && !said && corner && ((c.lvl[i] && !c.powered[i]) || (c.zone[i] && !c.lvl[i] && !c.powered[i] && (x + y) % 2 === 0) || (q && !c.structs[q - 1].on))) this.bolt(...P(x + .5, y + .5, (c.lvl[i] ? 24 : 6 + (q && c.structs[q - 1].foot || 0)) + up), k);
     }
     if (!L) this.overBuildings(clock, k, P);
     if (this.layer === 'heat') this.pipes(seen, k, P, clock);
-    if (this.pick >= 0) { const e = c.st[this.pick] && c.structs[c.st[this.pick] - 1], a = c.anc[this.pick]; const [x, y, n] = e ? [e.x, e.y, STRUCTS[e.type].size] : a ? [(a - 1) % N, (a - 1) / N | 0, 2] : [this.pick % N, this.pick / N | 0, 1]; this.tilePath(x, y, n); g.strokeStyle = '#fff6e0'; g.lineWidth = 2.5 * d; g.stroke(); }
+    if (this.pick >= 0) { const e = c.st[this.pick] && c.structs[c.st[this.pick] - 1], a = c.anc[this.pick]; const [x, y, n] = e ? [e.x, e.y, STRUCTS[e.type].size] : a ? [(a - 1) % N, (a - 1) / N | 0, 2] : [this.pick % N, this.pick / N | 0, 1]; this.lift = c.deck[this.pick] ? Art.DECK : 0; this.tilePath(x, y, n); this.lift = 0; g.strokeStyle = '#fff6e0'; g.lineWidth = 2.5 * d; g.stroke(); }
     this.inTheAir(t, k, P, L);
     if (!L) { this.clouds(t, k, false); if (wet) this.shower(t, wet, W, H); }
     this.spotlight(k, P, blink);
@@ -189,7 +197,7 @@ class View {
   shadows(seen, k, P) {
     if (this.dark > .9) return; const g = this.g, c = this.city; g.beginPath();
     const cast = (x, y, n, h, m) => { const s = h / 100, a = x + m, b = y + m, e = x + n - m, f = y + n - m; [[a, f], [a, b], [a + s, b - s], [e + s, b - s], [e + s, f - s], [e, f]].forEach((p, i) => i ? g.lineTo(...P(...p)) : g.moveTo(...P(...p))); g.closePath(); };
-    for (const i of seen) { const x = i % N, y = i / N | 0;
+    for (const i of seen) { const x = i % N, y = i / N | 0; if (c.deck[i]) { cast(x, y, 1, Art.DECK + [0, 14, 26, 50, 85, 150][c.lvl[i]], -.03); continue; }
       if (c.terr[i] === RIDGE) {      // a mountain throws its shadow behind it, not over itself
         const e = (a, b) => !inside(a, b) || c.terr[at(a, b)] !== RIDGE, h = (a, b) => c.high[Math.min(N, Math.max(0, b)) * (N + 1) + Math.min(N, Math.max(0, a))], side = (a, b, u, v, s) => { [[a, b], [a + s, b - s], [u + s, v - s], [u, v]].forEach((p, q) => q ? g.lineTo(...P(...p)) : g.moveTo(...P(...p))); g.closePath(); };
         if (e(x, y - 1)) side(x + 1, y, x, y, h(x, y + 3) / 80); }
@@ -222,7 +230,7 @@ class View {
     g.lineCap = 'butt';
   }
   /* what to point out: the kind being placed, or the security posts on the crime map */
-  get lit() { return this.focus || (this.layer === 'crime' ? 'security' : ''); }
+  get lit() { return this.focus || (this.layer === 'crime' ? 'security' : LAYERS[this.layer]?.[3] || ''); }
   /* Dims the city and draws one kind of building over it in full daylight, so none is lost at night or behind a tower. A map layer stays undimmed, since its buildings are faint already. */
   spotlight(k, P, blink) {
     const g = this.g, c = this.city, d = this.d, W = this.cv.width, H = this.cv.height; if (!this.lit) return;
@@ -244,7 +252,7 @@ class View {
     const G = this.ghost, g = this.g; if (!G) return;
     const S = STRUCTS[G.tool], col = G.ok ? '#7df0e0' : '#ff5a4d';
     if (G.tool === 'pipe' && G.ok) this.warmth(G.tiles, k, P);
-    g.fillStyle = col; g.globalAlpha = .42; for (const i of G.tiles) { this.tilePath(i % N, i / N | 0); g.fill(); } g.globalAlpha = 1;
+    g.fillStyle = col; g.globalAlpha = .42; for (const i of G.tiles) { this.lift = G.tool === 'deck' || this.over && this.city.deck[i] ? Art.DECK : 0; this.tilePath(i % N, i / N | 0); g.fill(); } this.lift = 0; g.globalAlpha = 1;
     if (G.tool === 'pipe') { g.globalAlpha = .9; for (const i of G.tiles) { const p = P(i % N + .5, (i / N | 0) + .5); g.beginPath(); g.arc(...p, 5 * k, 0, 7); g.fillStyle = PIPES.ghost; g.fill(); } g.globalAlpha = 1; }
     if (S) { if (S.reach) { const p = P(G.x + S.size / 2, G.y + S.size / 2); g.beginPath(); g.ellipse(p[0], p[1], S.reach * 45.25 * k, S.reach * 22.6 * k, 0, 0, 7); g.strokeStyle = '#fff6e0'; g.setLineDash([8, 6]); g.lineWidth = 2; g.stroke(); g.setLineDash([]); }
       g.globalAlpha = G.ok ? .82 : .4; if (S.cliff && this.city.high) this.lift = this.city.high[Math.min(N, G.y + S.size) * (N + 1) + Math.min(N, G.x + S.size)]; this.stamp(Art.struct(G.tool, G.look), G.x, G.y); this.lift = 0; g.globalAlpha = 1; }
@@ -254,6 +262,9 @@ class View {
   /* ---- for each game to fill in. t is in milliseconds, clock in seconds, k is pixels for one unit, P(u, v, z) turns a place on the map into pixels, and L is the open map layer ---- */
   /* one tile of road, and whatever is moving along it. H is the height of the canvas */
   track(i, x, y, k, P, H, L) { this.stamp(Art.road(this.mask(this.city.road, i), this.city.terr[i] === LAKE), x, y); }
+  between(i, x, y, k, P) {}      // what joins this tile to the ones behind it: drawn over those, and before anything on this one
+  after(i, x, y, clock, k, P, front) {}      // over whatever stands on this tile; front says it is the front tile of its building, or the only one. True means it shows why the building is closed, so there is no need for the sign of a power cut
+  deck(i, x, y, k, P, L) {}      // a raised deck, Art.DECK high, with its legs. What stands on it is drawn after this
   move(dt) {}      // dt seconds have passed for everything that travels
   onBuilding(e, i, t, clock, k, P, L) {}      // smoke, light and movement on one building placed by hand; i is the tile at its front
   overBuildings(clock, k, P) {}      // what rises above every building
