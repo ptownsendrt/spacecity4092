@@ -109,7 +109,8 @@ class View {
     face([P(0, N, -14), P(N, N, -14), P(N, N, -46), P(0, N, -46)], side[2]); face([P(N, N, -14), P(N, 0, -14), P(N, 0, -46), P(N, N, -46)], side[3]);
     const s = N / this.ground.width * k; g.setTransform(HW * s, HH * s, -HW * s, HH * s, o[0], o[1]); g.drawImage(this.ground, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0);
     if (k > 1.3 && !this.plain) this.grit(k, o, Math.min(1, (k - 1.3) / 1.2));
-    if (!this.layer) { this.clouds(t, k, true); if (this.dark || wet) { g.fillStyle = `rgba(${look.dusk || '16,9,38'},${this.dark * .74 + wet * .1 * (1 - this.dark)})`; g.fillRect(0, 0, W, H); } }
+    if (!this.layer) { this.clouds(t, k, true); if (this.dark || wet) { g.fillStyle = `rgba(${look.dusk || '16,9,38'},${this.dark * .74 + wet * .1 * (1 - this.dark)})`; g.fillRect(0, 0, W, H); }
+      const hot = this.ground.glow; if (hot && this.dark) { const s = N / hot.width * k; g.globalAlpha = this.dark; g.setTransform(HW * s, HH * s, -HW * s, HH * s, o[0], o[1]); g.drawImage(hot, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; } }      // what still shines at night
 
     const seen = [], top = (c.high ? 390 : 230) * k;
     for (let q = 0; q <= 2 * N - 2; q++) { const Y = q * HH * k + o[1]; if (Y > H + top || Y < -HH * 2 * k) continue;
